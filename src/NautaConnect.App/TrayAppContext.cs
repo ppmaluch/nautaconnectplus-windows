@@ -130,7 +130,13 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void RebuildMenu()
     {
+        var oldItems = new ToolStripItem[_menu.Items.Count];
+        _menu.Items.CopyTo(oldItems, 0);
         _menu.Items.Clear();
+        foreach (ToolStripItem oldItem in oldItems)
+        {
+            oldItem.Dispose();
+        }
         _timerItem = null;
 
         _statusItem = InfoItem(StatusLine());
@@ -253,8 +259,7 @@ internal sealed class TrayAppContext : ApplicationContext
         try
         {
             PortalSession session = await _client.LoginAsync(username, password!);
-            // Persist first: this is what lets a later run log this session out.
-            _store.Session = session;
+            await PersistOrLogoutAsync(session);
             _shouldMaintainConnection = true;
             SetState(State.Connected);
             ScheduleHealthCheck();
@@ -275,6 +280,7 @@ internal sealed class TrayAppContext : ApplicationContext
             return;
         }
 
+        bool wasMaintaining = _shouldMaintainConnection;
         _shouldMaintainConnection = false;
         CancelPendingReconnect();
         _healthTimer.Stop();
@@ -295,7 +301,7 @@ internal sealed class TrayAppContext : ApplicationContext
         catch (Exception ex)
         {
             // Keep the session by default: dropping it would strand the user logged in.
-            _shouldMaintainConnection = true;
+            _shouldMaintainConnection = wasMaintaining;
             SetState(State.Connected);
             ScheduleHealthCheck();
             bool discard = Dialogs.ChooseSecond(ex.Message, L10n.T(L10nKey.KeepSession), L10n.T(L10nKey.DiscardSession));
@@ -304,6 +310,30 @@ internal sealed class TrayAppContext : ApplicationContext
                 _shouldMaintainConnection = false;
                 ClearSession();
             }
+        }
+    }
+
+    /// <summary>
+    /// Persisting the session is what lets a later run log it out. If it cannot be
+    /// stored, log out right away so the account does not keep running untracked.
+    /// </summary>
+    private async Task PersistOrLogoutAsync(PortalSession session)
+    {
+        try
+        {
+            _store.Session = session;
+        }
+        catch (Exception)
+        {
+            try
+            {
+                await _client.LogoutAsync(session);
+            }
+            catch (PortalException)
+            {
+                // Best effort; the original storage error is reported below.
+            }
+            throw;
         }
     }
 
@@ -576,7 +606,7 @@ internal sealed class TrayAppContext : ApplicationContext
                     return;
                 }
 
-                _store.Session = newSession;
+                await PersistOrLogoutAsync(newSession);
                 _lastFatalReconnectError = null;
                 SetState(State.Connected);
                 ScheduleHealthCheck();

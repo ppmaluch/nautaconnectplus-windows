@@ -51,6 +51,8 @@ public class InterfaceSelectorTests
     [InlineData(NetworkInterfaceType.Ethernet, "TAP-Windows Adapter V9", false)]
     [InlineData(NetworkInterfaceType.Ethernet, "Hyper-V Virtual Ethernet Adapter", false)]
     [InlineData(NetworkInterfaceType.Ethernet, "WireGuard Tunnel", false)]
+    [InlineData(NetworkInterfaceType.Ethernet, "ProtonVPN TUN", false)]
+    [InlineData(NetworkInterfaceType.Ethernet, "Surfshark Wintun", false)]
     [InlineData(NetworkInterfaceType.Tunnel, "Some Tunnel", false)]
     [InlineData(NetworkInterfaceType.Ppp, "PPP adapter", false)]
     [InlineData(NetworkInterfaceType.Loopback, "Software Loopback Interface 1", false)]

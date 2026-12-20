@@ -73,6 +73,7 @@ public enum L10nKey
     ErrorMissingToken,
     ErrorLogoutFailed,
     ErrorBadResponse,
+    PasswordNotSaved,
 }
 
 /// <summary>
@@ -137,6 +138,7 @@ public static class L10n
         [L10nKey.ErrorMissingToken] = "Could not find '{0}' in the portal page.",
         [L10nKey.ErrorLogoutFailed] = "The portal did not confirm the logout.",
         [L10nKey.ErrorBadResponse] = "Unexpected response from the portal.",
+        [L10nKey.PasswordNotSaved] = "The password could not be saved to Windows Credential Manager.",
     };
 
     private static readonly Dictionary<L10nKey, string> Spanish = new()
@@ -182,5 +184,6 @@ public static class L10n
         [L10nKey.ErrorMissingToken] = "No se encontró '{0}' en la página del portal.",
         [L10nKey.ErrorLogoutFailed] = "El portal no confirmó la desconexión.",
         [L10nKey.ErrorBadResponse] = "Respuesta inesperada del portal.",
+        [L10nKey.PasswordNotSaved] = "No se pudo guardar la contraseña en el Administrador de credenciales de Windows.",
     };
 }
