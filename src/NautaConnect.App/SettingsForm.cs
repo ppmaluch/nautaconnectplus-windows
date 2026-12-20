@@ -176,7 +176,7 @@ internal sealed class SettingsForm : Form
             if (username.Length > 0 && _password.Text.Length > 0
                 && !WindowsCredentialStore.SavePassword(username, _password.Text))
             {
-                Dialogs.ShowError("Windows Credential Manager: " + new System.ComponentModel.Win32Exception().Message);
+                Dialogs.ShowError(L10n.T(L10nKey.PasswordNotSaved));
                 return;
             }
 

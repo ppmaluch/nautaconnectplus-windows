@@ -37,6 +37,8 @@ internal static class InterfaceSelector
     {
         "tap-", "wintun", "wireguard", "openvpn", "vpn", "virtual", "hyper-v", "vmware",
         "tailscale", "zerotier", "loopback", "tunnel", "nordlynx", "anyconnect", "fortinet",
+        "surfshark", "proton", "mullvad", "expressvpn", "windscribe", "globalprotect", "pangp",
+        "sonicwall", "cloudflare warp", "outline",
     };
 
     /// <summary>
