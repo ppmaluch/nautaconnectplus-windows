@@ -4,11 +4,27 @@ A small system-tray app that logs in and out of the ETECSA Nauta captive portal
 (`secure.etecsa.net:8443`), shows the session time and the remaining account
 time, and keeps working when a VPN or system proxy is active.
 
-It is a Windows port of
-[NautaConnectPlus for macOS](https://github.com/manuelernestog/nautaconnectplus-macos),
-written in C# (WinForms, .NET Framework 4.8). The release is a single ~110 KB
+> **Fork notice.** This project is a Windows fork of
+> [manuelernestog/nautaconnectplus-macos](https://github.com/manuelernestog/nautaconnectplus-macos)
+> (NautaConnectPlus for macOS), which is itself a fork of
+> [albertolicea00/nautaconnect-macos](https://github.com/albertolicea00/nautaconnect-macos).
+> The portal protocol, the feature set, the interface strings, the test fixtures and the icon
+> come from the macOS project. The code was rewritten in C# for Windows, so this repository
+> does not share git history with it and is not a GitHub fork in the technical sense.
+> All credit for the original design goes to the upstream authors.
+
+Written in C# (WinForms, .NET Framework 4.8). The release is a single ~110 KB
 `NautaConnectPlus.exe` with no dependencies: .NET Framework 4.8 ships with
 Windows 10 (1903+) and Windows 11.
+
+This is an unofficial tool. It is not affiliated with or endorsed by ETECSA.
+
+## Status
+
+Confirmed against the real portal: login, remaining time, logout, and reaching the
+portal while a VPN tunnel is active. Not yet confirmed live: restoring the session
+after restarting the app, and auto-reconnect (both are covered by the ported logic
+and unit tests of the policy, not by a live run).
 
 ## Features
 
@@ -24,6 +40,15 @@ Windows 10 (1903+) and Windows 11.
 - Optional start with Windows.
 - The password is stored only in Windows Credential Manager.
 
+## Install
+
+There is no installer. Build the exe (see [Build](#build)) or download it from the
+Releases page if one is published, put it in any folder, and run it.
+
+- Requires Windows 10 version 1903 or later, or Windows 11.
+- The exe is not code-signed, so Windows SmartScreen may warn the first time;
+  choose **More info**, then **Run anyway**.
+
 ## Use
 
 1. Run `NautaConnectPlus.exe`. An icon appears in the notification area
@@ -32,6 +57,20 @@ Windows 10 (1903+) and Windows 11.
 3. Click the icon and choose **Connect**.
 
 Icon colors: dimmed = disconnected, solid = connected, amber = working or reconnecting.
+
+If you are already logged in through the browser, log out there first; the portal
+rejects a second login for the same account.
+
+## Privacy and data
+
+- The app talks only to `secure.etecsa.net:8443`. No telemetry, no update checks, no other hosts.
+- Password: Windows Credential Manager, entry `NautaConnectPlus:<username>`.
+- Settings and the tokens of the current session: `HKEY_CURRENT_USER\Software\NautaConnectPlus`.
+- Start with Windows: value `NautaConnectPlus` under
+  `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+To uninstall, disable **Start with Windows** in Settings, exit the app, delete the exe,
+and remove the two items above if you want no traces left.
 
 ## VPN notes
 
@@ -83,6 +122,15 @@ live under `HKEY_CURRENT_USER\Software\NautaConnectPlus`; the password does not.
 - The stored password is never loaded back into the settings window; leave the
   field empty to keep it.
 
+## Contributing
+
+Issues and pull requests are welcome. Code, comments and commits are in English;
+interface strings must be added in both English and Spanish (`L10n.cs`, a test
+enforces it). Never commit real credentials or unredacted portal captures.
+
+Improvements to the portal protocol itself are best shared with the upstream
+macOS project too, so both stay in step.
+
 ## License
 
-MIT, same as the upstream project. The glyph comes from the upstream icon.
+MIT, the same license as the upstream project; see [LICENSE](LICENSE).
