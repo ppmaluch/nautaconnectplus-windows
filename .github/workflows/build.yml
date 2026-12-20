@@ -1,0 +1,90 @@
+name: Build and release
+
+# Pull requests to main: build, test, and attach the exe to the run as an artifact.
+# Merges to main (pushes): build, test, and publish a GitHub release with the exe.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".gitignore"
+      - ".github/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Major.minor come from the project file; the patch number is the run number,
+      # so every release gets a new, increasing version without manual bumps.
+      - name: Compute version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content src/NautaConnect.App/NautaConnect.App.csproj
+          $base = [version]($project.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+          $version = "$($base.Major).$($base.Minor).$env:GITHUB_RUN_NUMBER"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $version"
+
+      - name: Test
+        run: dotnet test tests/NautaConnect.Core.Tests/NautaConnect.Core.Tests.csproj -c Release --nologo
+
+      - name: Build
+        run: dotnet build src/NautaConnect.App/NautaConnect.App.csproj -c Release --nologo -p:Version=${{ steps.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NautaConnectPlus-${{ steps.version.outputs.version }}
+          path: src/NautaConnect.App/bin/Release/net48/NautaConnectPlus.exe
+          if-no-files-found: error
+
+  release:
+    # Never for pull requests: code from a PR is not published until it is merged.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NautaConnectPlus-${{ needs.build.outputs.version }}
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          checksum=$(sha256sum NautaConnectPlus.exe | cut -d' ' -f1)
+          {
+            echo "Single-file app for Windows 10 (1903+) and Windows 11. No installer."
+            echo
+            echo "The exe is not code-signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**."
+            echo
+            echo "SHA-256: \`$checksum\`"
+          } > notes.md
+          gh release create "v$VERSION" NautaConnectPlus.exe \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "NautaConnectPlus for Windows $VERSION" \
+            --notes-file notes.md \
+            --generate-notes

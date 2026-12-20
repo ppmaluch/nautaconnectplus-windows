@@ -94,6 +94,14 @@ Output: `src/NautaConnect.App/bin/Release/net48/NautaConnectPlus.exe`.
 
 `tools/IconGen/make-icon.ps1` regenerates `assets/app.ico` from the glyph drawn in code.
 
+## Releases
+
+GitHub Actions (`.github/workflows/build.yml`) builds and tests every pull request to
+`main` and attaches the exe to the workflow run. When a pull request is merged, the
+same workflow publishes a release with `NautaConnectPlus.exe`. Versions are
+`<major>.<minor>` from the project file plus the workflow run number. Changes that only
+touch documentation or the workflow itself do not create a release.
+
 ## Layout
 
 | Path | Contents |
