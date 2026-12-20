@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>NautaConnect.App</RootNamespace>
+    <AssemblyName>NautaConnectPlus</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>NautaConnectPlus</Product>
+    <AssemblyTitle>NautaConnectPlus</AssemblyTitle>
+    <Description>ETECSA Nauta captive portal client for the Windows system tray</Description>
+    <Copyright>MIT License</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="Exists('..\..\assets\app.ico')">
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- The core sources are compiled into the exe so the release is a single file. -->
+  <ItemGroup>
+    <Compile Include="..\NautaConnect.Core\**\*.cs"
+             Exclude="..\NautaConnect.Core\bin\**;..\NautaConnect.Core\obj\**"
+             LinkBase="Core" />
+  </ItemGroup>
+
+</Project>
