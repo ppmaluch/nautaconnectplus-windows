@@ -83,7 +83,8 @@ internal sealed class DirectPortalTransport : IPortalTransport
                 && location != null
                 && Uri.TryCreate(currentUrl, location, out Uri? nextUrl)
                 && nextUrl.Scheme == Uri.UriSchemeHttps
-                && string.Equals(nextUrl.Host, currentUrl.Host, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(nextUrl.Host, currentUrl.Host, StringComparison.OrdinalIgnoreCase)
+                && nextUrl.Port == currentUrl.Port)
             {
                 if (response.StatusCode == 301 || response.StatusCode == 302 || response.StatusCode == 303)
                 {
