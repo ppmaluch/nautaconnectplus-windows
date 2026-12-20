@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Microsoft.Win32;
+
+namespace NautaConnect.Core;
+
+/// <summary>Flat string storage behind <see cref="SessionStore"/>.</summary>
+public interface IKeyValueStore
+{
+    string? GetString(string key);
+    void SetString(string key, string value);
+    void Remove(string key);
+}
+
+/// <summary>Per-user settings under HKEY_CURRENT_USER\Software\NautaConnectPlus.</summary>
+public sealed class RegistryKeyValueStore : IKeyValueStore
+{
+    private const string KeyPath = @"Software\NautaConnectPlus";
+
+    public string? GetString(string key)
+    {
+        using RegistryKey? registryKey = Registry.CurrentUser.OpenSubKey(KeyPath);
+        return registryKey?.GetValue(key) as string;
+    }
+
+    public void SetString(string key, string value)
+    {
+        using RegistryKey registryKey = Registry.CurrentUser.CreateSubKey(KeyPath);
+        registryKey.SetValue(key, value, RegistryValueKind.String);
+    }
+
+    public void Remove(string key)
+    {
+        using RegistryKey? registryKey = Registry.CurrentUser.OpenSubKey(KeyPath, writable: true);
+        registryKey?.DeleteValue(key, throwOnMissingValue: false);
+    }
+}
+
+public sealed class InMemoryKeyValueStore : IKeyValueStore
+{
+    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+
+    public string? GetString(string key) => _values.TryGetValue(key, out string? value) ? value : null;
+
+    public void SetString(string key, string value) => _values[key] = value;
+
+    public void Remove(string key) => _values.Remove(key);
+}
+
+/// <summary>
+/// Persists everything except the password (that lives in Windows Credential Manager).
+/// Keeping the session on disk is what makes logout survive app restarts.
+/// </summary>
+public sealed class SessionStore
+{
+    private const string SessionUsername = "session.username";
+    private const string SessionCsrfhw = "session.csrfhw";
+    private const string SessionWlanUserIp = "session.wlanuserip";
+    private const string SessionUuid = "session.uuid";
+    private const string SessionLoginUtc = "session.loginUtc";
+    private const string UsernameKey = "username";
+    private const string LanguageKey = "language";
+    private const string AutoReconnectKey = "autoReconnect";
+    private const string AutoReconnectIntervalKey = "autoReconnectIntervalSeconds";
+
+    private static readonly string[] SessionKeys =
+    {
+        SessionUsername, SessionCsrfhw, SessionWlanUserIp, SessionUuid, SessionLoginUtc,
+    };
+
+    private readonly IKeyValueStore _store;
+
+    public SessionStore(IKeyValueStore store)
+    {
+        _store = store;
+    }
+
+    public static SessionStore Default { get; } = new(new RegistryKeyValueStore());
+
+    public PortalSession? Session
+    {
+        get
+        {
+            string? username = _store.GetString(SessionUsername);
+            string? csrfhw = _store.GetString(SessionCsrfhw);
+            string? ip = _store.GetString(SessionWlanUserIp);
+            string? uuid = _store.GetString(SessionUuid);
+            string? login = _store.GetString(SessionLoginUtc);
+            if (username == null || csrfhw == null || ip == null || uuid == null || login == null)
+            {
+                return null;
+            }
+            if (!DateTime.TryParse(login, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime loginUtc))
+            {
+                return null;
+            }
+            return new PortalSession(username, csrfhw, ip, uuid, loginUtc.ToUniversalTime());
+        }
+        set
+        {
+            if (value == null)
+            {
+                foreach (string key in SessionKeys)
+                {
+                    _store.Remove(key);
+                }
+                return;
+            }
+            _store.SetString(SessionUsername, value.Username);
+            _store.SetString(SessionCsrfhw, value.Csrfhw);
+            _store.SetString(SessionWlanUserIp, value.WlanUserIp);
+            _store.SetString(SessionUuid, value.AttributeUuid);
+            _store.SetString(SessionLoginUtc, value.LoginUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+        }
+    }
+
+    public string Username
+    {
+        get => _store.GetString(UsernameKey) ?? string.Empty;
+        set => _store.SetString(UsernameKey, value);
+    }
+
+    public Language Language
+    {
+        get => LanguageExtensions.FromCode(_store.GetString(LanguageKey)) ?? LanguageExtensions.SystemLanguage;
+        set => _store.SetString(LanguageKey, value.Code());
+    }
+
+    public bool AutoReconnect
+    {
+        get => _store.GetString(AutoReconnectKey) == "1";
+        set => _store.SetString(AutoReconnectKey, value ? "1" : "0");
+    }
+
+    public int AutoReconnectIntervalSeconds
+    {
+        get
+        {
+            bool parsed = int.TryParse(
+                _store.GetString(AutoReconnectIntervalKey),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out int stored);
+            return parsed && ReconnectPolicy.SupportedIntervals.Contains(stored)
+                ? stored
+                : ReconnectPolicy.DefaultIntervalSeconds;
+        }
+        set
+        {
+            int valid = ReconnectPolicy.SupportedIntervals.Contains(value) ? value : ReconnectPolicy.DefaultIntervalSeconds;
+            _store.SetString(AutoReconnectIntervalKey, valid.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}
