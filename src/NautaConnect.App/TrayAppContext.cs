@@ -537,7 +537,7 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         if (_settingsForm == null || _settingsForm.IsDisposed)
         {
-            _settingsForm = new SettingsForm(_store);
+            _settingsForm = new SettingsForm(_store, () => _state == State.Disconnected ? null : SessionAccount());
             _settingsForm.Saved += (_, _) => HandleSettingsSaved();
             _settingsForm.AccountsChanged += (_, _) => UpdateTray();
             _settingsForm.Show();

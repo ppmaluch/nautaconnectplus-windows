@@ -12,6 +12,7 @@ internal sealed class SettingsForm : Form
     private const int FieldWidth = 340;
 
     private readonly SessionStore _store;
+    private readonly Func<string?> _accountInUse;
     private readonly Palette _palette = Theme.Current;
     private readonly FlowLayoutPanel _accounts;
     private readonly SegmentedControl _language;
@@ -20,9 +21,12 @@ internal sealed class SettingsForm : Form
     private readonly Label _intervalLabel;
     private readonly SegmentedControl _interval;
 
-    public SettingsForm(SessionStore store)
+    /// <param name="store">Where settings and the account list are kept.</param>
+    /// <param name="accountInUse">The account of the live session (connected, connecting or reconnecting), or null.</param>
+    public SettingsForm(SessionStore store, Func<string?> accountInUse)
     {
         _store = store;
+        _accountInUse = accountInUse;
 
         SuspendLayout();
         AutoScaleMode = AutoScaleMode.None;
@@ -236,6 +240,13 @@ internal sealed class SettingsForm : Form
 
     private void RemoveAccount(string account)
     {
+        // The live session needs this account's password to reconnect.
+        if (string.Equals(_accountInUse(), account, StringComparison.OrdinalIgnoreCase))
+        {
+            Dialogs.ShowError(string.Format(L10n.T(L10nKey.AccountInUse), account));
+            return;
+        }
+
         bool confirmed = Dialogs.ChooseSecond(
             string.Format(L10n.T(L10nKey.RemoveAccountConfirm), account),
             L10n.T(L10nKey.Cancel),
