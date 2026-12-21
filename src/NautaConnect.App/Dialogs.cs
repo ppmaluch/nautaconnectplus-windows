@@ -32,6 +32,89 @@ internal static class Dialogs
         return form.ShowDialog() == DialogResult.No;
     }
 
+    /// <summary>
+    /// Asks for an account's username and password. With <paramref name="fixedUsername"/>
+    /// only the password is asked. Null when cancelled.
+    /// </summary>
+    public static (string Username, string Password)? AskAccount(string? fixedUsername)
+    {
+        Palette palette = Theme.Current;
+        using var form = new DialogForm(L10n.T(fixedUsername == null ? L10nKey.AddAccount : L10nKey.ChangePassword));
+
+        var username = new InputBox(300);
+        username.Box.MaxLength = 128;
+        username.Box.AccessibleName = L10n.T(L10nKey.UsernameLabel).TrimEnd(':');
+        var password = new InputBox(300, password: true);
+        password.Box.AccessibleName = L10n.T(L10nKey.PasswordLabel).TrimEnd(':');
+        if (fixedUsername != null)
+        {
+            username.Box.Text = fixedUsername;
+            username.Box.ReadOnly = true;
+            username.Box.TabStop = false;
+            username.Box.ForeColor = palette.Muted;
+        }
+
+        var error = new Label
+        {
+            Text = L10n.T(L10nKey.AccountInvalid),
+            AutoSize = true,
+            UseMnemonic = false,
+            Visible = false,
+            MaximumSize = new Size(Theme.Px(300), 0),
+            Margin = new Padding(0, 0, 0, Theme.Px(12)),
+            Font = Theme.Body(9.25f),
+            ForeColor = palette.Danger,
+            BackColor = palette.Window,
+        };
+
+        FlatButton save = DialogForm.MakeButton(ButtonKind.Primary, L10n.T(L10nKey.Save), DialogResult.OK);
+        FlatButton cancel = DialogForm.MakeButton(ButtonKind.Secondary, L10n.T(L10nKey.Cancel), DialogResult.Cancel);
+
+        form.Body.Controls.Add(form.MakeFieldLabel(L10n.T(L10nKey.UsernameLabel).TrimEnd(':')));
+        username.Margin = new Padding(0, 0, 0, Theme.Px(14));
+        form.Body.Controls.Add(username);
+        form.Body.Controls.Add(form.MakeFieldLabel(L10n.T(L10nKey.PasswordLabel).TrimEnd(':')));
+        password.Margin = new Padding(0, 0, 0, Theme.Px(20));
+        form.Body.Controls.Add(password);
+        form.Body.Controls.Add(error);
+        form.Body.Controls.Add(DialogForm.ButtonRow(cancel, save));
+        form.AcceptButton = save;
+        form.CancelButton = cancel;
+        form.ActiveControl = fixedUsername == null ? username.Box : password.Box;
+        form.HandleCreated += (_, _) =>
+        {
+            if (fixedUsername == null)
+            {
+                username.SetPlaceholder("usuario@nauta.com.cu");
+            }
+        };
+
+        // Keep the dialog open until the entry is usable, so nothing typed is lost.
+        form.FormClosing += (_, e) =>
+        {
+            if (form.DialogResult != DialogResult.OK)
+            {
+                return;
+            }
+            if (!SessionStore.IsValidAccountName(username.Box.Text.Trim()) || password.Box.Text.Length == 0)
+            {
+                error.Visible = true;
+                e.Cancel = true;
+            }
+        };
+
+        try
+        {
+            return form.ShowDialog() == DialogResult.OK
+                ? (username.Box.Text.Trim(), password.Box.Text)
+                : null;
+        }
+        finally
+        {
+            password.Box.Clear();
+        }
+    }
+
     /// <summary>Asks for a custom disconnect delay. Null when cancelled; invalid input reports an error.</summary>
     public static int? AskCustomTimerMinutes()
     {
@@ -136,6 +219,17 @@ internal sealed class DialogForm : Form
         Margin = new Padding(0, 0, 0, Theme.Px(20)),
         Font = Theme.Body(10f),
         ForeColor = Theme.Current.Text,
+        BackColor = Theme.Current.Window,
+    };
+
+    public Label MakeFieldLabel(string text) => new()
+    {
+        Text = text,
+        AutoSize = true,
+        UseMnemonic = false,
+        Margin = new Padding(0, 0, 0, Theme.Px(6)),
+        Font = Theme.Body(9.25f),
+        ForeColor = Theme.Current.Muted,
         BackColor = Theme.Current.Window,
     };
 

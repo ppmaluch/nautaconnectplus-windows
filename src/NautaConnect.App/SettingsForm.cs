@@ -6,15 +6,14 @@ using NautaConnect.Core;
 
 namespace NautaConnect.App;
 
-/// <summary>Credentials, language, start with Windows and auto-reconnect preferences.</summary>
+/// <summary>Saved accounts, language, start with Windows and auto-reconnect preferences.</summary>
 internal sealed class SettingsForm : Form
 {
     private const int FieldWidth = 340;
 
     private readonly SessionStore _store;
     private readonly Palette _palette = Theme.Current;
-    private readonly InputBox _username = new(FieldWidth);
-    private readonly InputBox _password = new(FieldWidth, password: true);
+    private readonly FlowLayoutPanel _accounts;
     private readonly SegmentedControl _language;
     private readonly ToggleSwitch _startWithWindows;
     private readonly ToggleSwitch _autoReconnect;
@@ -40,8 +39,17 @@ internal sealed class SettingsForm : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(Theme.Px(24), Theme.Px(20), Theme.Px(24), Theme.Px(20));
 
-        _username.Box.AccessibleName = FieldName(L10nKey.UsernameLabel);
-        _password.Box.AccessibleName = FieldName(L10nKey.PasswordLabel);
+        _accounts = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(Theme.Px(FieldWidth), 0),
+            BackColor = _palette.Window,
+        };
+        var addAccount = new FlatButton(ButtonKind.Secondary, L10n.T(L10nKey.AddAccount), "\uE710");
+        addAccount.Click += (_, _) => AddAccount();
         _language = new SegmentedControl(LanguageExtensions.All.Select(l => l.DisplayName()).ToArray())
         {
             AccessibleName = FieldName(L10nKey.LanguageLabel),
@@ -71,10 +79,9 @@ internal sealed class SettingsForm : Form
             BackColor = _palette.Window,
         };
 
-        Add(stack, FieldLabel(FieldName(L10nKey.UsernameLabel)), 6);
-        Add(stack, _username, 14);
-        Add(stack, FieldLabel(FieldName(L10nKey.PasswordLabel)), 6);
-        Add(stack, _password, 14);
+        Add(stack, FieldLabel(L10n.T(L10nKey.Accounts)), 6);
+        Add(stack, _accounts, 4);
+        Add(stack, addAccount, 22);
         Add(stack, FieldLabel(FieldName(L10nKey.LanguageLabel)), 6);
         Add(stack, _language, 20);
         Add(stack, _startWithWindows, 6);
@@ -97,25 +104,19 @@ internal sealed class SettingsForm : Form
     /// <summary>Raised after the settings were stored.</summary>
     public event EventHandler? Saved;
 
+    /// <summary>Raised when an account is added, removed or selected; these apply at once, without Save.</summary>
+    public event EventHandler? AccountsChanged;
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         Theme.ApplyTitleBar(Handle);
-        ApplyPlaceholders();
     }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
         Activate();
-        (_store.Username.Length == 0 ? _username.Box : _password.Box).Select();
-    }
-
-    protected override void OnFormClosed(FormClosedEventArgs e)
-    {
-        // Do not keep the typed password around in a closed window.
-        _password.Box.Clear();
-        base.OnFormClosed(e);
     }
 
     private static string FieldName(L10nKey key) => L10n.T(key).TrimEnd(':');
@@ -143,7 +144,7 @@ internal sealed class SettingsForm : Form
 
     private void LoadValues()
     {
-        _username.Box.Text = _store.Username;
+        ShowAccounts();
         _language.SelectedIndex = Math.Max(0, LanguageExtensions.All.ToList().IndexOf(_store.Language));
         _startWithWindows.Checked = StartupRegistration.IsEnabled;
         _autoReconnect.Checked = _store.AutoReconnect;
@@ -153,36 +154,134 @@ internal sealed class SettingsForm : Form
     }
 
     /// <summary>
-    /// The stored password is never loaded into the window; a placeholder shows
-    /// that one exists, and leaving the field empty keeps it.
+    /// Rebuilds the account rows. The checked row is the account that connects next.
+    /// Stored passwords are never loaded into the window.
     /// </summary>
-    private void ApplyPlaceholders()
+    private void ShowAccounts()
     {
-        string username = _store.Username;
-        bool hasStoredPassword = username.Length > 0 && WindowsCredentialStore.LoadPassword(username) != null;
-        _password.SetPlaceholder(hasStoredPassword ? "••••••••" : string.Empty);
-        _username.SetPlaceholder("usuario@nauta.com.cu");
+        _accounts.SuspendLayout();
+        foreach (Control old in _accounts.Controls.Cast<Control>().ToArray())
+        {
+            _accounts.Controls.Remove(old);
+            old.Dispose();
+        }
+
+        string selected = _store.Username;
+        foreach (string account in _store.Accounts)
+        {
+            string name = account;
+            var row = new AccountRow(
+                name,
+                FieldWidth,
+                L10n.T(L10nKey.ChangePassword),
+                L10n.T(L10nKey.RemoveAccount),
+                () => ChangePassword(name),
+                () => RemoveAccount(name))
+            {
+                Margin = new Padding(0, 0, 0, Theme.Px(6)),
+                Checked = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase),
+            };
+            row.CheckedChanged += (_, _) =>
+            {
+                if (row.Checked && _store.SelectAccount(name))
+                {
+                    AccountsChanged?.Invoke(this, EventArgs.Empty);
+                }
+            };
+            _accounts.Controls.Add(row);
+        }
+
+        if (_accounts.Controls.Count == 0)
+        {
+            Label empty = FieldLabel(L10n.T(L10nKey.NoAccounts));
+            empty.Font = Theme.Body();
+            empty.Margin = new Padding(0, Theme.Px(2), 0, Theme.Px(8));
+            _accounts.Controls.Add(empty);
+        }
+        _accounts.ResumeLayout(true);
+
+        // Start on the selected account, so opening the window never changes the selection.
+        Control? start = _accounts.Controls.OfType<AccountRow>().FirstOrDefault(r => r.Checked);
+        ActiveControl = start ?? AcceptButton as Control;
+    }
+
+    private void AddAccount()
+    {
+        (string Username, string Password)? entry = Dialogs.AskAccount(null);
+        if (entry == null)
+        {
+            return;
+        }
+
+        // Adding an account that is already saved replaces its password.
+        string username = _store.FindAccount(entry.Value.Username) ?? entry.Value.Username;
+        if (StorePassword(username, entry.Value.Password))
+        {
+            Apply(() => _store.AddAccount(username));
+        }
+    }
+
+    private void ChangePassword(string account)
+    {
+        (string Username, string Password)? entry = Dialogs.AskAccount(account);
+        if (entry != null)
+        {
+            StorePassword(account, entry.Value.Password);
+        }
+    }
+
+    private void RemoveAccount(string account)
+    {
+        bool confirmed = Dialogs.ChooseSecond(
+            string.Format(L10n.T(L10nKey.RemoveAccountConfirm), account),
+            L10n.T(L10nKey.Cancel),
+            L10n.T(L10nKey.Remove));
+        if (!confirmed)
+        {
+            return;
+        }
+
+        Apply(() =>
+        {
+            _store.RemoveAccount(account);
+            WindowsCredentialStore.DeletePassword(account);
+        });
+    }
+
+    private static bool StorePassword(string account, string password)
+    {
+        if (WindowsCredentialStore.SavePassword(account, password))
+        {
+            return true;
+        }
+        Dialogs.ShowError(L10n.T(L10nKey.PasswordNotSaved));
+        return false;
+    }
+
+    /// <summary>Runs a change to the account list, shows it and tells the tray.</summary>
+    private void Apply(Action change)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is System.IO.IOException)
+        {
+            Dialogs.ShowError(ex.Message);
+        }
+        ShowAccounts();
+        AccountsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void UpdateIntervalState()
     {
         _interval.Enabled = _autoReconnect.Checked;
-        _intervalLabel.Enabled = _autoReconnect.Checked;
     }
 
     private void Save()
     {
-        string username = _username.Box.Text.Trim();
         try
         {
-            _store.Username = username;
-            if (username.Length > 0 && _password.Box.Text.Length > 0
-                && !WindowsCredentialStore.SavePassword(username, _password.Box.Text))
-            {
-                Dialogs.ShowError(L10n.T(L10nKey.PasswordNotSaved));
-                return;
-            }
-
             Language language = LanguageExtensions.All[_language.SelectedIndex];
             _store.Language = language;
             L10n.Language = language;

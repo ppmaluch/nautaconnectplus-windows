@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +54,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private SettingsForm? _settingsForm;
     private FlyoutForm? _flyout;
+    private ContextMenuStrip? _accountMenu;
     private ToolStripMenuItem? _statusItem;
     private ToolStripMenuItem? _timerItem;
     private bool _disposed;
@@ -123,6 +125,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _icons.Dispose();
             _settingsForm?.Dispose();
             _flyout?.Dispose();
+            _accountMenu?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -160,6 +163,10 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             case State.Disconnected:
                 _menu.Items.Add(ActionItem(L10n.T(L10nKey.Connect), Connect));
+                if (_store.Accounts.Count > 1)
+                {
+                    _menu.Items.Add(BuildAccountItem());
+                }
                 break;
             case State.Connected:
                 _menu.Items.Add(ActionItem(L10n.T(L10nKey.Disconnect), Disconnect));
@@ -192,6 +199,94 @@ internal sealed class TrayAppContext : ApplicationContext
         return item;
     }
 
+    // Accounts
+
+    private ToolStripMenuItem BuildAccountItem()
+    {
+        var item = new ToolStripMenuItem(Escape(L10n.T(L10nKey.Account) + ": " + _store.Username))
+        {
+            Padding = MenuItemPadding,
+        };
+        if (item.DropDown is ToolStripDropDownMenu dropDown)
+        {
+            StyleAccountMenu(dropDown);
+        }
+        item.DropDownItems.AddRange(BuildAccountChoices());
+        return item;
+    }
+
+    /// <summary>One checkable entry per saved account, then the way to add or remove accounts.</summary>
+    private ToolStripItem[] BuildAccountChoices()
+    {
+        var items = new List<ToolStripItem>();
+        string selected = _store.Username;
+        foreach (string account in _store.Accounts)
+        {
+            string name = account;
+            ToolStripMenuItem choice = ActionItem(name, () => SelectAccount(name));
+            choice.Checked = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase);
+            items.Add(choice);
+        }
+        items.Add(new ToolStripSeparator());
+        items.Add(ActionItem(L10n.T(L10nKey.ManageAccounts), OpenSettings));
+        return items.ToArray();
+    }
+
+    private static void StyleAccountMenu(ToolStripDropDownMenu menu)
+    {
+        menu.Renderer = new ThemedMenuRenderer();
+        menu.BackColor = Theme.Current.Surface;
+        menu.Font = Theme.Body();
+        menu.ShowImageMargin = false;
+        menu.ShowCheckMargin = true;
+        menu.Opened += (_, _) => Theme.ApplyRoundedCorners(menu.Handle);
+    }
+
+    private void ShowAccountMenu(Control anchor)
+    {
+        if (_store.Accounts.Count == 0)
+        {
+            OpenSettings();
+            return;
+        }
+
+        _accountMenu?.Dispose();
+        _accountMenu = new ContextMenuStrip();
+        StyleAccountMenu(_accountMenu);
+        _accountMenu.Items.AddRange(BuildAccountChoices());
+
+        // The flyout closes when it loses the focus; its own menu must not close it.
+        FlyoutForm? flyout = anchor.FindForm() as FlyoutForm;
+        if (flyout != null)
+        {
+            flyout.KeepOpen = true;
+            _accountMenu.Closed += (_, _) =>
+            {
+                flyout.KeepOpen = false;
+                Form? active = Form.ActiveForm;
+                if (active == null || active == flyout)
+                {
+                    flyout.Activate();
+                }
+                else
+                {
+                    flyout.Dismiss();
+                }
+            };
+        }
+        _accountMenu.Show(anchor, new System.Drawing.Point(anchor.Width, anchor.Height), ToolStripDropDownDirection.BelowLeft);
+    }
+
+    private void SelectAccount(string account)
+    {
+        if (_store.SelectAccount(account))
+        {
+            // The last error was about the account that was selected before.
+            _lastFatalReconnectError = null;
+            UpdateTray();
+        }
+    }
+
     // Flyout
 
     private void ToggleFlyout()
@@ -216,6 +311,7 @@ internal sealed class TrayAppContext : ApplicationContext
                 },
                 CustomTimer = AskCustomDisconnectTimer,
                 OpenSettings = OpenSettings,
+                PickAccount = ShowAccountMenu,
                 Exit = ExitThread,
             });
         }
@@ -232,7 +328,8 @@ internal sealed class TrayAppContext : ApplicationContext
             _ => FlyoutState.Working,
         },
         StatusText = _state == State.Connected ? L10n.T(L10nKey.StatusConnected) : StatusLine(),
-        Username = _store.Username,
+        Username = _state == State.Connected ? _store.Session?.Username ?? _store.Username : _store.Username,
+        CanSwitchAccount = _state == State.Disconnected,
         Elapsed = FormattedElapsed(),
         TimeLeft = _timeLeft,
         TimerCountdown = _disconnectDeadlineUtc is DateTime deadline
@@ -430,6 +527,7 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             _settingsForm = new SettingsForm(_store);
             _settingsForm.Saved += (_, _) => HandleSettingsSaved();
+            _settingsForm.AccountsChanged += (_, _) => UpdateTray();
             _settingsForm.Show();
         }
         _settingsForm.Activate();

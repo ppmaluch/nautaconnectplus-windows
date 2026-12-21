@@ -78,6 +78,16 @@ public enum L10nKey
     ConnectHint,
     Ok,
     Exit,
+    Accounts,
+    Account,
+    AddAccount,
+    NoAccounts,
+    ChangePassword,
+    RemoveAccount,
+    RemoveAccountConfirm,
+    Remove,
+    ManageAccounts,
+    AccountInvalid,
 }
 
 /// <summary>
@@ -118,7 +128,7 @@ public static class L10n
         [L10nKey.LaunchAtLogin] = "Start with Windows",
         [L10nKey.Save] = "Save",
         [L10nKey.ErrorTitle] = "NautaConnectPlus",
-        [L10nKey.MissingCredentials] = "Enter your Nauta username and password in Settings first.",
+        [L10nKey.MissingCredentials] = "Add a Nauta account in Settings first.",
         [L10nKey.DiscardSession] = "Discard local session",
         [L10nKey.KeepSession] = "Keep session",
         [L10nKey.DisconnectTimer] = "Disconnect timer",
@@ -147,6 +157,16 @@ public static class L10n
         [L10nKey.ConnectHint] = "Connect to start a session.",
         [L10nKey.Ok] = "OK",
         [L10nKey.Exit] = "Exit",
+        [L10nKey.Accounts] = "Accounts",
+        [L10nKey.Account] = "Account",
+        [L10nKey.AddAccount] = "Add account",
+        [L10nKey.NoAccounts] = "No accounts yet. Add one to connect.",
+        [L10nKey.ChangePassword] = "Change password",
+        [L10nKey.RemoveAccount] = "Remove account",
+        [L10nKey.RemoveAccountConfirm] = "Remove {0}? Its saved password is deleted from this computer.",
+        [L10nKey.Remove] = "Remove",
+        [L10nKey.ManageAccounts] = "Manage accounts…",
+        [L10nKey.AccountInvalid] = "Enter a username without spaces and a password.",
     };
 
     private static readonly Dictionary<L10nKey, string> Spanish = new()
@@ -168,7 +188,7 @@ public static class L10n
         [L10nKey.LaunchAtLogin] = "Abrir al iniciar Windows",
         [L10nKey.Save] = "Guardar",
         [L10nKey.ErrorTitle] = "NautaConnectPlus",
-        [L10nKey.MissingCredentials] = "Primero escribe tu usuario y contraseña de Nauta en Ajustes.",
+        [L10nKey.MissingCredentials] = "Primero añade una cuenta de Nauta en Ajustes.",
         [L10nKey.DiscardSession] = "Descartar sesión local",
         [L10nKey.KeepSession] = "Mantener sesión",
         [L10nKey.DisconnectTimer] = "Temporizador de desconexión",
@@ -197,5 +217,15 @@ public static class L10n
         [L10nKey.ConnectHint] = "Conéctate para iniciar una sesión.",
         [L10nKey.Ok] = "Aceptar",
         [L10nKey.Exit] = "Salir",
+        [L10nKey.Accounts] = "Cuentas",
+        [L10nKey.Account] = "Cuenta",
+        [L10nKey.AddAccount] = "Añadir cuenta",
+        [L10nKey.NoAccounts] = "Aún no hay cuentas. Añade una para conectarte.",
+        [L10nKey.ChangePassword] = "Cambiar contraseña",
+        [L10nKey.RemoveAccount] = "Quitar cuenta",
+        [L10nKey.RemoveAccountConfirm] = "¿Quitar {0}? Su contraseña guardada se borra de este equipo.",
+        [L10nKey.Remove] = "Quitar",
+        [L10nKey.ManageAccounts] = "Administrar cuentas…",
+        [L10nKey.AccountInvalid] = "Escribe un usuario sin espacios y una contraseña.",
     };
 }

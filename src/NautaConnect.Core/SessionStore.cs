@@ -61,6 +61,7 @@ public sealed class SessionStore
     private const string SessionUuid = "session.uuid";
     private const string SessionLoginUtc = "session.loginUtc";
     private const string UsernameKey = "username";
+    private const string AccountsKey = "accounts";
     private const string LanguageKey = "language";
     private const string AutoReconnectKey = "autoReconnect";
     private const string AutoReconnectIntervalKey = "autoReconnectIntervalSeconds";
@@ -116,11 +117,115 @@ public sealed class SessionStore
         }
     }
 
+    /// <summary>
+    /// The account used to connect: one of <see cref="Accounts"/>, or empty when there is none.
+    /// Setting it saves the account if it is new.
+    /// </summary>
     public string Username
     {
         get => _store.GetString(UsernameKey) ?? string.Empty;
-        set => _store.SetString(UsernameKey, value);
+        set
+        {
+            string name = (value ?? string.Empty).Trim();
+            if (name.Length == 0)
+            {
+                _store.SetString(UsernameKey, string.Empty);
+                return;
+            }
+            if (FindAccount(name) != null || AddAccount(name))
+            {
+                SelectAccount(name);
+            }
+        }
     }
+
+    /// <summary>
+    /// Saved account names in the order they were added. Passwords are not here:
+    /// each one lives in Windows Credential Manager under its account name.
+    /// </summary>
+    public IReadOnlyList<string> Accounts
+    {
+        get
+        {
+            string? stored = _store.GetString(AccountsKey);
+            if (stored == null)
+            {
+                // Versions before the account list kept a single username.
+                string single = Username;
+                return IsValidAccountName(single) ? new[] { single } : Array.Empty<string>();
+            }
+            return stored
+                .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(IsValidAccountName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+    }
+
+    /// <summary>A username the portal can take and the list can hold: not empty, no spaces or control characters.</summary>
+    public static bool IsValidAccountName(string? name) =>
+        !string.IsNullOrEmpty(name)
+        && name!.Length <= 128
+        && !name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+
+    /// <summary>The saved spelling of an account, compared without case; null when it is not saved.</summary>
+    public string? FindAccount(string name)
+    {
+        string wanted = (name ?? string.Empty).Trim();
+        return Accounts.FirstOrDefault(a => string.Equals(a, wanted, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Saves a new account. The first account saved becomes the selected one.</summary>
+    public bool AddAccount(string name)
+    {
+        string trimmed = (name ?? string.Empty).Trim();
+        if (!IsValidAccountName(trimmed) || FindAccount(trimmed) != null)
+        {
+            return false;
+        }
+
+        List<string> accounts = Accounts.ToList();
+        accounts.Add(trimmed);
+        WriteAccounts(accounts);
+        if (FindAccount(Username) == null)
+        {
+            _store.SetString(UsernameKey, accounts[0]);
+        }
+        return true;
+    }
+
+    /// <summary>Chooses which saved account connects next.</summary>
+    public bool SelectAccount(string name)
+    {
+        string? saved = FindAccount(name);
+        if (saved == null)
+        {
+            return false;
+        }
+        _store.SetString(UsernameKey, saved);
+        return true;
+    }
+
+    /// <summary>Forgets an account. If it was the selected one, the first remaining account is selected.</summary>
+    public bool RemoveAccount(string name)
+    {
+        string? saved = FindAccount(name);
+        if (saved == null)
+        {
+            return false;
+        }
+
+        List<string> accounts = Accounts.Where(a => a != saved).ToList();
+        WriteAccounts(accounts);
+        if (string.Equals(Username, saved, StringComparison.OrdinalIgnoreCase))
+        {
+            _store.SetString(UsernameKey, accounts.Count > 0 ? accounts[0] : string.Empty);
+        }
+        return true;
+    }
+
+    private void WriteAccounts(IEnumerable<string> accounts) =>
+        _store.SetString(AccountsKey, string.Join("\n", accounts));
 
     public Language Language
     {
