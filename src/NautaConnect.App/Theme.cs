@@ -283,6 +283,27 @@ internal sealed class ThemedMenuRenderer : ToolStripProfessionalRenderer
         base.OnRenderItemText(e);
     }
 
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+    {
+        Rectangle box = e.ImageRectangle;
+        float centerX = box.X + box.Width / 2f;
+        float centerY = box.Y + box.Height / 2f;
+        float unit = Theme.Px(4);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var pen = new Pen(SystemInformation.HighContrast ? _palette.Text : _palette.Brand, Theme.Px(2))
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round,
+        };
+        e.Graphics.DrawLines(pen, new[]
+        {
+            new PointF(centerX - unit, centerY),
+            new PointF(centerX - unit / 3, centerY + unit * 0.7f),
+            new PointF(centerX + unit, centerY - unit * 0.8f),
+        });
+    }
+
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
     {
         e.ArrowColor = e.Item is { Enabled: true } ? _palette.Text : _palette.Muted;

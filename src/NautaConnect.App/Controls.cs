@@ -50,6 +50,9 @@ internal sealed class FlatButton : Button
     /// <summary>Optional icon-font character drawn before the text.</summary>
     public string? Glyph { get; }
 
+    /// <summary>Draws the glyph after the text instead of before it.</summary>
+    public bool GlyphTrailing { get; set; }
+
     private Font GlyphFont => Theme.Icons(Kind == ButtonKind.Primary ? 11f : 10.5f);
 
     public override Size GetPreferredSize(Size proposedSize)
@@ -162,18 +165,140 @@ internal sealed class FlatButton : Button
             }
         }
 
-        int x = (Width - ContentWidth()) / 2;
-        if (Glyph != null)
+        int gap = Theme.Px(7);
+        Size glyphSize = Glyph == null ? Size.Empty : TextRenderer.MeasureText(Glyph, GlyphFont, Size.Empty, TextFlags);
+        int glyphSpace = Glyph == null ? 0 : glyphSize.Width + (Text.Length > 0 ? gap : 0);
+        Size textSize = Text.Length == 0 ? Size.Empty : TextRenderer.MeasureText(Text, Font, Size.Empty, TextFlags);
+
+        // Text that does not fit the button is cut with an ellipsis.
+        int textWidth = Math.Min(textSize.Width, Math.Max(0, Width - 2 * Theme.Px(8) - glyphSpace));
+        int x = (Width - textWidth - glyphSpace) / 2;
+        if (Glyph != null && !GlyphTrailing)
         {
-            Size glyphSize = TextRenderer.MeasureText(Glyph, GlyphFont, Size.Empty, TextFlags);
             TextRenderer.DrawText(g, Glyph, GlyphFont, new Point(x, (Height - glyphSize.Height) / 2 + 1), text, TextFlags);
-            x += glyphSize.Width + Theme.Px(7);
+            x += glyphSpace;
         }
         if (Text.Length > 0)
         {
-            Size textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFlags);
-            TextRenderer.DrawText(g, Text, Font, new Point(x, (Height - textSize.Height) / 2), text, TextFlags);
+            var area = new Rectangle(x, (Height - textSize.Height) / 2, textWidth, textSize.Height);
+            TextFormatFlags flags = textWidth < textSize.Width ? TextFlags | TextFormatFlags.EndEllipsis : TextFlags;
+            TextRenderer.DrawText(g, Text, Font, area, text, flags);
+            x += textWidth + gap;
         }
+        if (Glyph != null && GlyphTrailing)
+        {
+            TextRenderer.DrawText(g, Glyph, GlyphFont, new Point(x, (Height - glyphSize.Height) / 2 + 1), text, TextFlags);
+        }
+    }
+}
+
+/// <summary>
+/// One saved account: a radio button (the checked one connects next) with
+/// buttons to change its password and to remove it.
+/// </summary>
+internal sealed class AccountRow : RadioButton
+{
+    private const TextFormatFlags TextFlags =
+        TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+
+    private readonly FlatButton _edit;
+    private readonly FlatButton _remove;
+
+    public AccountRow(string account, int logicalWidth, string editName, string removeName, Action edit, Action remove)
+    {
+        Account = account;
+        Text = account;
+        Font = Theme.Body(10f);
+        AutoSize = false;
+        Cursor = Cursors.Hand;
+        UseMnemonic = false;
+        BackColor = Theme.Current.Surface;
+        SetStyle(
+            ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
+            true);
+        Size = new Size(Theme.Px(logicalWidth), Theme.Px(42));
+
+        _edit = MakeAction("\uE70F", "✎", editName + ": " + account, edit);
+        _remove = MakeAction("\uE74D", "✕", removeName + ": " + account, remove);
+        int top = (Height - _edit.Height) / 2;
+        _remove.Location = new Point(Width - Theme.Px(6) - _remove.Width, top);
+        _edit.Location = new Point(_remove.Left - _edit.Width, top);
+        Controls.Add(_edit);
+        Controls.Add(_remove);
+    }
+
+    public string Account { get; }
+
+    private static FlatButton MakeAction(string glyph, string fallback, string name, Action action)
+    {
+        var button = new FlatButton(ButtonKind.Ghost, Theme.HasIconFont ? string.Empty : fallback, glyph)
+        {
+            AccessibleName = name,
+        };
+        button.Size = new Size(Theme.Px(32), Theme.Px(30));
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    protected override void OnCheckedChanged(EventArgs e)
+    {
+        Invalidate();
+        base.OnCheckedChanged(e);
+    }
+
+    protected override void OnEnter(EventArgs e)
+    {
+        // A radio button selects itself when focus enters it. Focus that lands on
+        // one of the row's own buttons must not select the account.
+        if (_edit.Focused || _remove.Focused)
+        {
+            return;
+        }
+        base.OnEnter(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Palette palette = Theme.Current;
+        Graphics g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? palette.Window);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        float stroke = Checked ? Theme.Px(2) : 1;
+        var bounds = new RectangleF(stroke / 2, stroke / 2, Width - stroke, Height - stroke);
+        using (GraphicsPath shape = Theme.RoundRect(bounds, Theme.Px(6)))
+        {
+            using var surface = new SolidBrush(palette.Surface);
+            g.FillPath(surface, shape);
+            using var line = new Pen(Checked ? palette.Brand : palette.Line, stroke);
+            g.DrawPath(line, shape);
+        }
+
+        int ring = Theme.Px(16);
+        var mark = new RectangleF(Theme.Px(13), (Height - ring) / 2f, ring, ring);
+        if (Checked)
+        {
+            using var on = new SolidBrush(palette.Brand);
+            g.FillEllipse(on, mark);
+            using var dot = new SolidBrush(palette.BrandText);
+            g.FillEllipse(dot, RectangleF.Inflate(mark, -Theme.Px(5), -Theme.Px(5)));
+        }
+        else
+        {
+            using var off = new Pen(palette.Muted, 1.4f);
+            g.DrawEllipse(off, mark);
+        }
+        if (Focused && ShowFocusCues)
+        {
+            using var focus = new Pen(palette.Text, 1.4f);
+            g.DrawEllipse(focus, RectangleF.Inflate(mark, Theme.Px(3), Theme.Px(3)));
+        }
+
+        int textLeft = (int)mark.Right + Theme.Px(10);
+        int textHeight = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFlags).Height;
+        var area = new Rectangle(textLeft, (Height - textHeight) / 2, Math.Max(0, _edit.Left - Theme.Px(6) - textLeft), textHeight);
+        TextRenderer.DrawText(g, Text, Font, area, palette.Text, TextFlags);
     }
 }
 

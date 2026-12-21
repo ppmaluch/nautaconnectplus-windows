@@ -39,7 +39,9 @@ and unit tests of the policy, not by a live run).
   the physical Wi-Fi/Ethernet adapter when a VPN tunnel owns the default route.
 - English and Spanish interface.
 - Optional start with Windows.
-- The password is stored only in Windows Credential Manager.
+- Several Nauta accounts: save them once, then pick the one to connect with from the
+  flyout, the menu or Settings.
+- Passwords are stored only in Windows Credential Manager.
 
 ## Install
 
@@ -54,8 +56,11 @@ Releases page if one is published, put it in any folder, and run it.
 
 1. Run `NautaConnectPlus.exe`. An icon appears in the notification area
    (it may be under the `^` overflow arrow; drag it to the taskbar to pin it).
-2. Open **Settings…**, enter your Nauta username (`user@nauta.com.cu`) and password, and save.
-3. Click the icon and choose **Connect**.
+2. Open **Settings…**, choose **Add account**, and enter your Nauta username
+   (`user@nauta.com.cu`) and password. Add as many accounts as you need; the selected
+   one is used to connect. Accounts are saved at once, without **Save**.
+3. Click the icon and choose **Connect**. While disconnected, the account name in the
+   flyout opens the list of saved accounts to switch between them.
 
 Left click opens the flyout; right click opens a menu with the same actions.
 
@@ -67,7 +72,9 @@ rejects a second login for the same account.
 ## Privacy and data
 
 - The app talks only to `secure.etecsa.net:8443`. No telemetry, no update checks, no other hosts.
-- Password: Windows Credential Manager, entry `NautaConnectPlus:<username>`.
+- Passwords: Windows Credential Manager, one entry `NautaConnectPlus:<username>` per saved
+  account, encrypted by Windows for your user. Removing an account in Settings deletes its entry.
+- Account names (no passwords) are kept with the settings.
 - Settings and the tokens of the current session: `HKEY_CURRENT_USER\Software\NautaConnectPlus`.
 - Start with Windows: value `NautaConnectPlus` under
   `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`.

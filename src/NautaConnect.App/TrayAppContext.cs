@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +46,10 @@ internal sealed class TrayAppContext : ApplicationContext
     private DateTime? _disconnectDeadlineUtc;
     private string? _lastFatalReconnectError;
 
+    // The account of the connection being kept alive. Auto-reconnect logs in with it,
+    // not with whatever account is selected in Settings in the meantime.
+    private string? _sessionAccount;
+
     // True only when a session was started manually in this run or confirmed live at launch.
     private bool _shouldMaintainConnection;
     private bool _isCheckingSession;
@@ -53,6 +58,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private SettingsForm? _settingsForm;
     private FlyoutForm? _flyout;
+    private ContextMenuStrip? _accountMenu;
     private ToolStripMenuItem? _statusItem;
     private ToolStripMenuItem? _timerItem;
     private bool _disposed;
@@ -123,6 +129,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _icons.Dispose();
             _settingsForm?.Dispose();
             _flyout?.Dispose();
+            _accountMenu?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -160,6 +167,10 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             case State.Disconnected:
                 _menu.Items.Add(ActionItem(L10n.T(L10nKey.Connect), Connect));
+                if (_store.Accounts.Count > 1)
+                {
+                    _menu.Items.Add(BuildAccountItem());
+                }
                 break;
             case State.Connected:
                 _menu.Items.Add(ActionItem(L10n.T(L10nKey.Disconnect), Disconnect));
@@ -192,6 +203,98 @@ internal sealed class TrayAppContext : ApplicationContext
         return item;
     }
 
+    // Accounts
+
+    private ToolStripMenuItem BuildAccountItem()
+    {
+        var item = new ToolStripMenuItem(Escape(L10n.T(L10nKey.Account) + ": " + _store.Username))
+        {
+            Padding = MenuItemPadding,
+        };
+        if (item.DropDown is ToolStripDropDownMenu dropDown)
+        {
+            StyleAccountMenu(dropDown);
+        }
+        item.DropDownItems.AddRange(BuildAccountChoices());
+        return item;
+    }
+
+    /// <summary>One checkable entry per saved account, then the way to add or remove accounts.</summary>
+    private ToolStripItem[] BuildAccountChoices()
+    {
+        var items = new List<ToolStripItem>();
+        string selected = _store.Username;
+        foreach (string account in _store.Accounts)
+        {
+            string name = account;
+            ToolStripMenuItem choice = ActionItem(name, () => SelectAccount(name));
+            choice.Checked = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase);
+            items.Add(choice);
+        }
+        items.Add(new ToolStripSeparator());
+        items.Add(ActionItem(L10n.T(L10nKey.ManageAccounts), OpenSettings));
+        return items.ToArray();
+    }
+
+    private static void StyleAccountMenu(ToolStripDropDownMenu menu)
+    {
+        menu.Renderer = new ThemedMenuRenderer();
+        menu.BackColor = Theme.Current.Surface;
+        menu.Font = Theme.Body();
+        menu.ShowImageMargin = false;
+        menu.ShowCheckMargin = true;
+        menu.Opened += (_, _) => Theme.ApplyRoundedCorners(menu.Handle);
+    }
+
+    private void ShowAccountMenu(Control anchor)
+    {
+        if (_store.Accounts.Count == 0)
+        {
+            OpenSettings();
+            return;
+        }
+
+        _accountMenu?.Dispose();
+        _accountMenu = new ContextMenuStrip();
+        StyleAccountMenu(_accountMenu);
+        _accountMenu.Items.AddRange(BuildAccountChoices());
+
+        // The flyout closes when it loses the focus; its own menu must not close it.
+        FlyoutForm? flyout = anchor.FindForm() as FlyoutForm;
+        if (flyout != null)
+        {
+            flyout.KeepOpen = true;
+            _accountMenu.Closed += (_, _) =>
+            {
+                flyout.KeepOpen = false;
+                Form? active = Form.ActiveForm;
+                if (active == null || active == flyout)
+                {
+                    flyout.Activate();
+                }
+                else
+                {
+                    flyout.Dismiss();
+                }
+            };
+        }
+        _accountMenu.Show(anchor, new System.Drawing.Point(anchor.Width, anchor.Height), ToolStripDropDownDirection.BelowLeft);
+    }
+
+    private void SelectAccount(string account)
+    {
+        if (_store.SelectAccount(account))
+        {
+            // The last error was about the account that was selected before.
+            _lastFatalReconnectError = null;
+            UpdateTray();
+            if (_settingsForm is { IsDisposed: false })
+            {
+                _settingsForm.ShowAccounts();
+            }
+        }
+    }
+
     // Flyout
 
     private void ToggleFlyout()
@@ -216,6 +319,7 @@ internal sealed class TrayAppContext : ApplicationContext
                 },
                 CustomTimer = AskCustomDisconnectTimer,
                 OpenSettings = OpenSettings,
+                PickAccount = ShowAccountMenu,
                 Exit = ExitThread,
             });
         }
@@ -232,7 +336,8 @@ internal sealed class TrayAppContext : ApplicationContext
             _ => FlyoutState.Working,
         },
         StatusText = _state == State.Connected ? L10n.T(L10nKey.StatusConnected) : StatusLine(),
-        Username = _store.Username,
+        Username = _state == State.Disconnected ? _store.Username : SessionAccount(),
+        CanSwitchAccount = _state == State.Disconnected,
         Elapsed = FormattedElapsed(),
         TimeLeft = _timeLeft,
         TimerCountdown = _disconnectDeadlineUtc is DateTime deadline
@@ -295,6 +400,9 @@ internal sealed class TrayAppContext : ApplicationContext
         return hours + " " + L10n.T(hours == 1 ? L10nKey.HourUnit : L10nKey.HoursUnit);
     }
 
+    /// <summary>Account of the current or interrupted session; the selected account when there is none.</summary>
+    private string SessionAccount() => _sessionAccount ?? _store.Session?.Username ?? _store.Username;
+
     private string FormattedElapsed() =>
         TimeFormat.Elapsed(_store.Session?.Elapsed ?? TimeSpan.Zero);
 
@@ -317,6 +425,7 @@ internal sealed class TrayAppContext : ApplicationContext
         }
 
         _lastFatalReconnectError = null;
+        _sessionAccount = username;
         SetState(State.Connecting);
         try
         {
@@ -336,6 +445,30 @@ internal sealed class TrayAppContext : ApplicationContext
     }
 
     private async void Disconnect()
+    {
+        await DisconnectAsync();
+    }
+
+    /// <summary>
+    /// Ends the live session for the settings window: logs out when connected,
+    /// stops reconnecting when the connection was lost. False when a session is
+    /// still live afterwards (the logout failed and the session was kept, or a
+    /// login or logout is in progress).
+    /// </summary>
+    private async Task<bool> EndSessionAsync()
+    {
+        if (_state == State.Reconnecting)
+        {
+            CancelReconnect();
+        }
+        else if (_state == State.Connected)
+        {
+            await DisconnectAsync();
+        }
+        return _state == State.Disconnected;
+    }
+
+    private async Task DisconnectAsync()
     {
         if (_state != State.Connected)
         {
@@ -428,8 +561,12 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         if (_settingsForm == null || _settingsForm.IsDisposed)
         {
-            _settingsForm = new SettingsForm(_store);
+            _settingsForm = new SettingsForm(
+                _store,
+                () => _state == State.Disconnected ? null : SessionAccount(),
+                EndSessionAsync);
             _settingsForm.Saved += (_, _) => HandleSettingsSaved();
+            _settingsForm.AccountsChanged += (_, _) => UpdateTray();
             _settingsForm.Show();
         }
         _settingsForm.Activate();
@@ -643,7 +780,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _reconnectAttempt = attempt;
             SetState(State.Reconnecting);
 
-            string username = _store.Username;
+            string username = SessionAccount();
             string? password = username.Length == 0 ? null : WindowsCredentialStore.LoadPassword(username);
             if (string.IsNullOrEmpty(password))
             {
@@ -752,6 +889,8 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void ClearSession()
     {
+        // Remember whose session this was before its tokens are dropped.
+        _sessionAccount ??= _store.Session?.Username;
         _store.Session = null;
         _disconnectDeadlineUtc = null;
         _healthTimer.Stop();

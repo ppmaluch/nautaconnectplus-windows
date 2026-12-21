@@ -20,7 +20,11 @@ internal sealed class FlyoutModel
 {
     public FlyoutState State { get; set; }
     public string StatusText { get; set; } = string.Empty;
+    /// <summary>Account of the session while connected; otherwise the account that connects next.</summary>
     public string Username { get; set; } = string.Empty;
+
+    /// <summary>True while another saved account can be chosen (not during a session).</summary>
+    public bool CanSwitchAccount { get; set; }
     public string Elapsed { get; set; } = "0:00:00";
     public string? TimeLeft { get; set; }
 
@@ -42,6 +46,9 @@ internal sealed class FlyoutActions
     public Action CancelTimer { get; set; } = () => { };
     public Action CustomTimer { get; set; } = () => { };
     public Action OpenSettings { get; set; } = () => { };
+
+    /// <summary>Lets the user choose the account; the control is where the choices should appear.</summary>
+    public Action<Control> PickAccount { get; set; } = _ => { };
     public Action Exit { get; set; } = () => { };
 }
 
@@ -67,6 +74,7 @@ internal sealed class FlyoutForm : Form
     private readonly Label _leftValue;
     private readonly Label _error;
     private readonly Label _timerCaption;
+    private readonly FlatButton _account;
     private readonly FlatButton _refresh;
     private readonly FlatButton _primary;
     private readonly FlatButton _cancelTimer;
@@ -109,6 +117,14 @@ internal sealed class FlyoutForm : Form
         _error = MakeLabel(Theme.Body(9.25f), _palette.Danger);
         _timerCaption = MakeLabel(Theme.Body(9.25f), _palette.Muted);
 
+        _account = new FlatButton(ButtonKind.Ghost, string.Empty, "\uE70D")
+        {
+            GlyphTrailing = true,
+            Font = Theme.Body(9f),
+            AccessibleName = L10n.T(L10nKey.Account),
+        };
+        _account.Click += (_, _) => _actions.PickAccount(_account);
+
         _refresh = new FlatButton(ButtonKind.Ghost, Theme.HasIconFont ? string.Empty : "↻", "\uE72C")
         {
             AccessibleName = L10n.T(L10nKey.RefreshTimeLeft),
@@ -143,7 +159,7 @@ internal sealed class FlyoutForm : Form
 
         Controls.AddRange(new Control[]
         {
-            _status, _user, _clock, _caption, _leftCaption, _leftValue, _refresh, _error,
+            _status, _user, _account, _clock, _caption, _leftCaption, _leftValue, _refresh, _error,
             _primary, _timerCaption, _cancelTimer,
         });
         Controls.AddRange(_chips.ToArray());
@@ -161,6 +177,12 @@ internal sealed class FlyoutForm : Form
             return parameters;
         }
     }
+
+    /// <summary>Keeps the flyout open while one of its own menus has the focus.</summary>
+    public bool KeepOpen { get; set; }
+
+    /// <summary>Hides the flyout.</summary>
+    public void Dismiss() => HideFlyout();
 
     /// <summary>Shows the flyout, or hides it when it was just dismissed by the same click.</summary>
     public void Toggle(FlyoutModel model)
@@ -186,6 +208,8 @@ internal sealed class FlyoutForm : Form
 
         _status.Text = model.StatusText;
         _user.Text = model.Username;
+        _account.Text = model.Username.Length > 0 ? model.Username : L10n.T(L10nKey.AddAccount);
+        _account.Invalidate();
         _clock.Text = model.Elapsed;
         _clock.ForeColor = model.State == FlyoutState.Connected ? _palette.Text : _palette.Muted;
         _caption.Text = model.State == FlyoutState.Connected
@@ -219,7 +243,8 @@ internal sealed class FlyoutForm : Form
         };
 
         string key = model.State + "|" + _error.Text + "|" + hasTimer
-            + "|" + model.StatusText.Length + "|" + _leftValue.Text.Length;
+            + "|" + model.StatusText.Length + "|" + _leftValue.Text.Length
+            + "|" + model.CanSwitchAccount + "|" + _account.Text;
         if (key != _layoutKey)
         {
             _layoutKey = key;
@@ -237,7 +262,10 @@ internal sealed class FlyoutForm : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        HideFlyout();
+        if (!KeepOpen)
+        {
+            HideFlyout();
+        }
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -308,6 +336,24 @@ internal sealed class FlyoutForm : Form
         _dot = new Rectangle(pad, y + (_status.PreferredHeight - dotSize) / 2 + 1, dotSize, dotSize);
         int userLeft = _status.Left + _status.PreferredWidth + Theme.Px(12);
         _user.SetBounds(userLeft, y, Math.Max(0, width - pad - userLeft), _status.PreferredHeight);
+
+        // While disconnected the account is a button that opens the list of saved accounts.
+        bool canSwitch = _model.CanSwitchAccount;
+        _user.Visible = !canSwitch;
+        _account.Visible = canSwitch;
+        if (canSwitch)
+        {
+            int accountHeight = Theme.Px(26);
+            int accountRight = width - pad + Theme.Px(10);
+            int accountWidth = Math.Min(
+                _account.GetPreferredSize(Size.Empty).Width,
+                Math.Max(0, accountRight - userLeft));
+            _account.SetBounds(
+                accountRight - accountWidth,
+                y + (_status.PreferredHeight - accountHeight) / 2,
+                accountWidth,
+                accountHeight);
+        }
         y += _status.PreferredHeight + Theme.Px(12);
 
         // The session clock.
