@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using NautaConnect.Core;
 
@@ -10,28 +9,27 @@ namespace NautaConnect.App;
 /// <summary>Credentials, language, start with Windows and auto-reconnect preferences.</summary>
 internal sealed class SettingsForm : Form
 {
-    private const int EmSetCueBanner = 0x1501;
+    private const int FieldWidth = 340;
 
     private readonly SessionStore _store;
-    private readonly TextBox _username = new() { Width = 230 };
-    private readonly TextBox _password = new() { Width = 230, UseSystemPasswordChar = true };
-    private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    private readonly CheckBox _startWithWindows = new() { AutoSize = true };
-    private readonly CheckBox _autoReconnect = new() { AutoSize = true };
-    private readonly Label _intervalLabel = new() { AutoSize = true, Anchor = AnchorStyles.Right };
-    private readonly ComboBox _interval = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
+    private readonly Palette _palette = Theme.Current;
+    private readonly InputBox _username = new(FieldWidth);
+    private readonly InputBox _password = new(FieldWidth, password: true);
+    private readonly SegmentedControl _language;
+    private readonly ToggleSwitch _startWithWindows;
+    private readonly ToggleSwitch _autoReconnect;
+    private readonly Label _intervalLabel;
+    private readonly SegmentedControl _interval;
 
     public SettingsForm(SessionStore store)
     {
         _store = store;
 
         SuspendLayout();
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = SystemFonts.MessageBoxFont;
+        AutoScaleMode = AutoScaleMode.None;
+        Font = Theme.Body();
+        BackColor = _palette.Window;
+        ForeColor = _palette.Text;
         Text = L10n.T(L10nKey.SettingsTitle);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -40,45 +38,56 @@ internal sealed class SettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(16);
+        Padding = new Padding(Theme.Px(24), Theme.Px(20), Theme.Px(24), Theme.Px(20));
 
-        _startWithWindows.Text = L10n.T(L10nKey.LaunchAtLogin);
-        _autoReconnect.Text = L10n.T(L10nKey.AutoReconnect);
-        _autoReconnect.CheckedChanged += (_, _) => UpdateIntervalState();
-        _intervalLabel.Text = L10n.T(L10nKey.AutoReconnectInterval);
-        _language.Items.AddRange(LanguageExtensions.All.Select(l => (object)l.DisplayName()).ToArray());
-        _interval.Items.AddRange(ReconnectPolicy.SupportedIntervals.Select(s => (object)FormatInterval(s)).ToArray());
-
-        var save = new Button
+        _username.Box.AccessibleName = FieldName(L10nKey.UsernameLabel);
+        _password.Box.AccessibleName = FieldName(L10nKey.PasswordLabel);
+        _language = new SegmentedControl(LanguageExtensions.All.Select(l => l.DisplayName()).ToArray())
         {
-            Text = L10n.T(L10nKey.Save),
-            AutoSize = true,
-            MinimumSize = new Size(88, 27),
-            Anchor = AnchorStyles.Right,
-            Margin = new Padding(3, 10, 3, 0),
+            AccessibleName = FieldName(L10nKey.LanguageLabel),
         };
+        _startWithWindows = new ToggleSwitch(L10n.T(L10nKey.LaunchAtLogin));
+        _autoReconnect = new ToggleSwitch(L10n.T(L10nKey.AutoReconnect));
+        _autoReconnect.CheckedChanged += (_, _) => UpdateIntervalState();
+        _intervalLabel = FieldLabel(FieldName(L10nKey.AutoReconnectInterval));
+        _interval = new SegmentedControl(ReconnectPolicy.SupportedIntervals.Select(FormatInterval).ToArray())
+        {
+            AccessibleName = FieldName(L10nKey.AutoReconnectInterval),
+        };
+
+        var save = new FlatButton(ButtonKind.Primary, L10n.T(L10nKey.Save));
+        save.Size = new Size(Math.Max(save.Width, Theme.Px(110)), Theme.Px(36));
+        save.Anchor = AnchorStyles.Right;
         save.Click += (_, _) => Save();
         AcceptButton = save;
 
-        var grid = new TableLayoutPanel
+        var stack = new FlowLayoutPanel
         {
-            ColumnCount = 2,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
+            BackColor = _palette.Window,
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        AddRow(grid, RowLabel(L10n.T(L10nKey.UsernameLabel)), _username);
-        AddRow(grid, RowLabel(L10n.T(L10nKey.PasswordLabel)), _password);
-        AddRow(grid, RowLabel(L10n.T(L10nKey.LanguageLabel)), _language);
-        AddRow(grid, null, _startWithWindows);
-        AddRow(grid, null, _autoReconnect);
-        AddRow(grid, _intervalLabel, _interval);
-        AddRow(grid, null, save);
+        Add(stack, FieldLabel(FieldName(L10nKey.UsernameLabel)), 6);
+        Add(stack, _username, 14);
+        Add(stack, FieldLabel(FieldName(L10nKey.PasswordLabel)), 6);
+        Add(stack, _password, 14);
+        Add(stack, FieldLabel(FieldName(L10nKey.LanguageLabel)), 6);
+        Add(stack, _language, 20);
+        Add(stack, _startWithWindows, 6);
+        Add(stack, _autoReconnect, 8);
 
-        Controls.Add(grid);
+        // The interval belongs to auto-reconnect, so it sits indented under its switch.
+        _intervalLabel.Margin = new Padding(Theme.Px(52), 0, 0, Theme.Px(6));
+        _interval.Margin = new Padding(Theme.Px(52), 0, 0, Theme.Px(24));
+        stack.Controls.Add(_intervalLabel);
+        stack.Controls.Add(_interval);
+        stack.Controls.Add(save);
+
+        Controls.Add(stack);
         ResumeLayout(false);
         PerformLayout();
 
@@ -91,47 +100,41 @@ internal sealed class SettingsForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        ApplyPasswordHint();
+        Theme.ApplyTitleBar(Handle);
+        ApplyPlaceholders();
     }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
         Activate();
+        (_store.Username.Length == 0 ? _username.Box : _password.Box).Select();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         // Do not keep the typed password around in a closed window.
-        _password.Clear();
+        _password.Box.Clear();
         base.OnFormClosed(e);
     }
 
-    private static Label RowLabel(string text) => new()
+    private static string FieldName(L10nKey key) => L10n.T(key).TrimEnd(':');
+
+    private static void Add(FlowLayoutPanel stack, Control control, int gapBelow)
+    {
+        control.Margin = new Padding(0, 0, 0, Theme.Px(gapBelow));
+        stack.Controls.Add(control);
+    }
+
+    private Label FieldLabel(string text) => new()
     {
         Text = text,
         AutoSize = true,
-        Anchor = AnchorStyles.Right,
+        UseMnemonic = false,
+        Font = Theme.Body(9.25f),
+        ForeColor = _palette.Muted,
+        BackColor = _palette.Window,
     };
-
-    private static void AddRow(TableLayoutPanel grid, Control? label, Control field)
-    {
-        int row = grid.RowCount++;
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        if (label != null)
-        {
-            grid.Controls.Add(label, 0, row);
-        }
-        if (field.Anchor == (AnchorStyles.Top | AnchorStyles.Left))
-        {
-            field.Anchor = AnchorStyles.Left;
-        }
-        if (field.Margin == new Padding(3))
-        {
-            field.Margin = new Padding(3, 5, 3, 5);
-        }
-        grid.Controls.Add(field, 1, row);
-    }
 
     private static string FormatInterval(int seconds) =>
         seconds < 60
@@ -140,7 +143,7 @@ internal sealed class SettingsForm : Form
 
     private void LoadValues()
     {
-        _username.Text = _store.Username;
+        _username.Box.Text = _store.Username;
         _language.SelectedIndex = Math.Max(0, LanguageExtensions.All.ToList().IndexOf(_store.Language));
         _startWithWindows.Checked = StartupRegistration.IsEnabled;
         _autoReconnect.Checked = _store.AutoReconnect;
@@ -153,12 +156,12 @@ internal sealed class SettingsForm : Form
     /// The stored password is never loaded into the window; a placeholder shows
     /// that one exists, and leaving the field empty keeps it.
     /// </summary>
-    private void ApplyPasswordHint()
+    private void ApplyPlaceholders()
     {
         string username = _store.Username;
         bool hasStoredPassword = username.Length > 0 && WindowsCredentialStore.LoadPassword(username) != null;
-        SendMessage(_password.Handle, EmSetCueBanner, (IntPtr)1, hasStoredPassword ? "••••••••" : string.Empty);
-        SendMessage(_username.Handle, EmSetCueBanner, (IntPtr)1, "usuario@nauta.com.cu");
+        _password.SetPlaceholder(hasStoredPassword ? "••••••••" : string.Empty);
+        _username.SetPlaceholder("usuario@nauta.com.cu");
     }
 
     private void UpdateIntervalState()
@@ -169,25 +172,22 @@ internal sealed class SettingsForm : Form
 
     private void Save()
     {
-        string username = _username.Text.Trim();
+        string username = _username.Box.Text.Trim();
         try
         {
             _store.Username = username;
-            if (username.Length > 0 && _password.Text.Length > 0
-                && !WindowsCredentialStore.SavePassword(username, _password.Text))
+            if (username.Length > 0 && _password.Box.Text.Length > 0
+                && !WindowsCredentialStore.SavePassword(username, _password.Box.Text))
             {
                 Dialogs.ShowError(L10n.T(L10nKey.PasswordNotSaved));
                 return;
             }
 
-            Language language = LanguageExtensions.All[Math.Max(0, _language.SelectedIndex)];
+            Language language = LanguageExtensions.All[_language.SelectedIndex];
             _store.Language = language;
             L10n.Language = language;
             _store.AutoReconnect = _autoReconnect.Checked;
-            if (_interval.SelectedIndex >= 0 && _interval.SelectedIndex < ReconnectPolicy.SupportedIntervals.Count)
-            {
-                _store.AutoReconnectIntervalSeconds = ReconnectPolicy.SupportedIntervals[_interval.SelectedIndex];
-            }
+            _store.AutoReconnectIntervalSeconds = ReconnectPolicy.SupportedIntervals[_interval.SelectedIndex];
             StartupRegistration.SetEnabled(_startWithWindows.Checked);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is System.IO.IOException)
