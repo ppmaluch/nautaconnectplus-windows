@@ -214,10 +214,14 @@ internal sealed class SettingsForm : Form
         }
 
         // Adding an account that is already saved replaces its password.
-        string username = _store.FindAccount(entry.Value.Username) ?? entry.Value.Username;
-        if (StorePassword(username, entry.Value.Password))
+        string? saved = _store.FindAccount(entry.Value.Username);
+        string username = saved ?? entry.Value.Username;
+        if (StorePassword(username, entry.Value.Password)
+            && !Apply(() => _store.AddAccount(username))
+            && saved == null)
         {
-            Apply(() => _store.AddAccount(username));
+            // The account could not be listed: do not leave its password behind.
+            WindowsCredentialStore.DeletePassword(username);
         }
     }
 
@@ -241,11 +245,10 @@ internal sealed class SettingsForm : Form
             return;
         }
 
-        Apply(() =>
-        {
-            _store.RemoveAccount(account);
-            WindowsCredentialStore.DeletePassword(account);
-        });
+        // The password goes first: if the list cannot be updated, the account
+        // stays visible without a password instead of leaving a hidden password.
+        WindowsCredentialStore.DeletePassword(account);
+        Apply(() => _store.RemoveAccount(account));
     }
 
     private static bool StorePassword(string account, string password)
@@ -258,19 +261,22 @@ internal sealed class SettingsForm : Form
         return false;
     }
 
-    /// <summary>Runs a change to the account list, shows it and tells the tray.</summary>
-    private void Apply(Action change)
+    /// <summary>Runs a change to the account list, shows it and tells the tray. False when it failed.</summary>
+    private bool Apply(Action change)
     {
+        bool applied = true;
         try
         {
             change();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is System.IO.IOException)
         {
+            applied = false;
             Dialogs.ShowError(ex.Message);
         }
         ShowAccounts();
         AccountsChanged?.Invoke(this, EventArgs.Empty);
+        return applied;
     }
 
     private void UpdateIntervalState()

@@ -46,6 +46,10 @@ internal sealed class TrayAppContext : ApplicationContext
     private DateTime? _disconnectDeadlineUtc;
     private string? _lastFatalReconnectError;
 
+    // The account of the connection being kept alive. Auto-reconnect logs in with it,
+    // not with whatever account is selected in Settings in the meantime.
+    private string? _sessionAccount;
+
     // True only when a session was started manually in this run or confirmed live at launch.
     private bool _shouldMaintainConnection;
     private bool _isCheckingSession;
@@ -328,7 +332,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _ => FlyoutState.Working,
         },
         StatusText = _state == State.Connected ? L10n.T(L10nKey.StatusConnected) : StatusLine(),
-        Username = _state == State.Connected ? _store.Session?.Username ?? _store.Username : _store.Username,
+        Username = _state == State.Disconnected ? _store.Username : SessionAccount(),
         CanSwitchAccount = _state == State.Disconnected,
         Elapsed = FormattedElapsed(),
         TimeLeft = _timeLeft,
@@ -392,6 +396,9 @@ internal sealed class TrayAppContext : ApplicationContext
         return hours + " " + L10n.T(hours == 1 ? L10nKey.HourUnit : L10nKey.HoursUnit);
     }
 
+    /// <summary>Account of the current or interrupted session; the selected account when there is none.</summary>
+    private string SessionAccount() => _sessionAccount ?? _store.Session?.Username ?? _store.Username;
+
     private string FormattedElapsed() =>
         TimeFormat.Elapsed(_store.Session?.Elapsed ?? TimeSpan.Zero);
 
@@ -417,6 +424,7 @@ internal sealed class TrayAppContext : ApplicationContext
         SetState(State.Connecting);
         try
         {
+            _sessionAccount = username;
             PortalSession session = await _client.LoginAsync(username, password!);
             await PersistOrLogoutAsync(session);
             _shouldMaintainConnection = true;
@@ -741,7 +749,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _reconnectAttempt = attempt;
             SetState(State.Reconnecting);
 
-            string username = _store.Username;
+            string username = SessionAccount();
             string? password = username.Length == 0 ? null : WindowsCredentialStore.LoadPassword(username);
             if (string.IsNullOrEmpty(password))
             {
@@ -850,6 +858,8 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void ClearSession()
     {
+        // Remember whose session this was before its tokens are dropped.
+        _sessionAccount ??= _store.Session?.Username;
         _store.Session = null;
         _disconnectDeadlineUtc = null;
         _healthTimer.Stop();
