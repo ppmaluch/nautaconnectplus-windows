@@ -1,6 +1,5 @@
 using System;
 using System.Net.NetworkInformation;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -28,8 +27,6 @@ internal sealed class TrayAppContext : ApplicationContext
     private const string AppName = "NautaConnectPlus";
     private const int MaxTooltipLength = 63;
     private static readonly int[] TimerPresetsMinutes = { 5, 15, 30, 60, 120 };
-    private static readonly MethodInfo? ShowContextMenuMethod =
-        typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private readonly PortalClient _client = new();
     private readonly SessionStore _store = SessionStore.Default;
@@ -55,6 +52,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private CancellationTokenSource? _backoffCts;
 
     private SettingsForm? _settingsForm;
+    private FlyoutForm? _flyout;
     private ToolStripMenuItem? _statusItem;
     private ToolStripMenuItem? _timerItem;
     private bool _disposed;
@@ -63,11 +61,13 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
+        _menu.ShowImageMargin = false;
         _menu.Opening += (_, e) =>
         {
             RebuildMenu();
             e.Cancel = false;
         };
+        _menu.Opened += (_, _) => Theme.ApplyRoundedCorners(_menu.Handle);
 
         _notifyIcon = new NotifyIcon
         {
@@ -78,10 +78,10 @@ internal sealed class TrayAppContext : ApplicationContext
         };
         _notifyIcon.MouseUp += (_, e) =>
         {
-            // Left click opens the same menu as right click.
+            // Left click opens the flyout; right click opens the menu.
             if (e.Button == MouseButtons.Left)
             {
-                ShowContextMenuMethod?.Invoke(_notifyIcon, null);
+                ToggleFlyout();
             }
         };
 
@@ -122,6 +122,7 @@ internal sealed class TrayAppContext : ApplicationContext
             _menu.Dispose();
             _icons.Dispose();
             _settingsForm?.Dispose();
+            _flyout?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -138,6 +139,9 @@ internal sealed class TrayAppContext : ApplicationContext
             oldItem.Dispose();
         }
         _timerItem = null;
+        _menu.Renderer = new ThemedMenuRenderer();
+        _menu.BackColor = Theme.Current.Surface;
+        _menu.Font = Theme.Body();
 
         _statusItem = InfoItem(StatusLine());
         _menu.Items.Add(_statusItem);
@@ -176,21 +180,79 @@ internal sealed class TrayAppContext : ApplicationContext
         _menu.Items.Add(ActionItem(L10n.T(L10nKey.Quit), ExitThread));
     }
 
-    private static ToolStripMenuItem InfoItem(string text) => new(Escape(text)) { Enabled = false };
+    private static readonly Padding MenuItemPadding = new(Theme.Px(6), Theme.Px(4), Theme.Px(6), Theme.Px(4));
+
+    private static ToolStripMenuItem InfoItem(string text) =>
+        new(Escape(text)) { Enabled = false, Padding = MenuItemPadding };
 
     private static ToolStripMenuItem ActionItem(string text, Action action)
     {
-        var item = new ToolStripMenuItem(Escape(text));
+        var item = new ToolStripMenuItem(Escape(text)) { Padding = MenuItemPadding };
         item.Click += (_, _) => action();
         return item;
     }
+
+    // Flyout
+
+    private void ToggleFlyout()
+    {
+        if (_flyout == null || _flyout.IsDisposed)
+        {
+            _flyout = new FlyoutForm(new FlyoutActions
+            {
+                Connect = Connect,
+                Disconnect = Disconnect,
+                CancelReconnect = CancelReconnect,
+                RefreshTimeLeft = RefreshTimeLeft,
+                StartTimer = minutes =>
+                {
+                    StartDisconnectTimer(minutes);
+                    UpdateTray();
+                },
+                CancelTimer = () =>
+                {
+                    _disconnectDeadlineUtc = null;
+                    UpdateTray();
+                },
+                CustomTimer = AskCustomDisconnectTimer,
+                OpenSettings = OpenSettings,
+                Exit = ExitThread,
+            });
+        }
+        _flyout.Toggle(BuildFlyoutModel());
+    }
+
+    private FlyoutModel BuildFlyoutModel() => new()
+    {
+        State = _state switch
+        {
+            State.Connected => FlyoutState.Connected,
+            State.Disconnected => FlyoutState.Disconnected,
+            State.Reconnecting => FlyoutState.Reconnecting,
+            _ => FlyoutState.Working,
+        },
+        StatusText = _state == State.Connected ? L10n.T(L10nKey.StatusConnected) : StatusLine(),
+        Username = _store.Username,
+        Elapsed = FormattedElapsed(),
+        TimeLeft = _timeLeft,
+        TimerCountdown = _disconnectDeadlineUtc is DateTime deadline
+            ? TimeFormat.Countdown(deadline - DateTime.UtcNow)
+            : null,
+        ErrorText = _state == State.Disconnected ? _lastFatalReconnectError : null,
+    };
 
     // Portal messages are shown verbatim; '&' would otherwise become a mnemonic marker.
     private static string Escape(string text) => text.Replace("&", "&&");
 
     private ToolStripMenuItem BuildDisconnectTimerItem()
     {
-        var item = new ToolStripMenuItem(DisconnectTimerTitle());
+        var item = new ToolStripMenuItem(DisconnectTimerTitle()) { Padding = MenuItemPadding };
+        if (item.DropDown is ToolStripDropDownMenu dropDown)
+        {
+            dropDown.ShowImageMargin = false;
+            dropDown.BackColor = Theme.Current.Surface;
+            dropDown.Opened += (_, _) => Theme.ApplyRoundedCorners(dropDown.Handle);
+        }
         if (_disconnectDeadlineUtc != null)
         {
             item.DropDownItems.Add(ActionItem(L10n.T(L10nKey.CancelTimer), () => _disconnectDeadlineUtc = null));
@@ -716,8 +778,14 @@ internal sealed class TrayAppContext : ApplicationContext
             {
                 if (!_disposed)
                 {
-                    // Taskbar theme or DPI may have changed.
+                    // Windows theme or DPI may have changed: rebuild themed surfaces lazily.
                     _icons.Reset();
+                    Theme.Refresh();
+                    if (_flyout is { Visible: false })
+                    {
+                        _flyout.Dispose();
+                        _flyout = null;
+                    }
                     UpdateTray();
                 }
             },
@@ -820,6 +888,11 @@ internal sealed class TrayAppContext : ApplicationContext
         if (_notifyIcon.Text != text)
         {
             _notifyIcon.Text = text;
+        }
+
+        if (_flyout is { IsDisposed: false, Visible: true })
+        {
+            _flyout.Render(BuildFlyoutModel());
         }
     }
 }

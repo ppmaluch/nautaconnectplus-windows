@@ -74,6 +74,10 @@ public enum L10nKey
     ErrorLogoutFailed,
     ErrorBadResponse,
     PasswordNotSaved,
+    SessionTime,
+    ConnectHint,
+    Ok,
+    Exit,
 }
 
 /// <summary>
@@ -139,6 +143,10 @@ public static class L10n
         [L10nKey.ErrorLogoutFailed] = "The portal did not confirm the logout.",
         [L10nKey.ErrorBadResponse] = "Unexpected response from the portal.",
         [L10nKey.PasswordNotSaved] = "The password could not be saved to Windows Credential Manager.",
+        [L10nKey.SessionTime] = "Session time",
+        [L10nKey.ConnectHint] = "Connect to start a session.",
+        [L10nKey.Ok] = "OK",
+        [L10nKey.Exit] = "Exit",
     };
 
     private static readonly Dictionary<L10nKey, string> Spanish = new()
@@ -185,5 +193,9 @@ public static class L10n
         [L10nKey.ErrorLogoutFailed] = "El portal no confirmó la desconexión.",
         [L10nKey.ErrorBadResponse] = "Respuesta inesperada del portal.",
         [L10nKey.PasswordNotSaved] = "No se pudo guardar la contraseña en el Administrador de credenciales de Windows.",
+        [L10nKey.SessionTime] = "Tiempo de sesión",
+        [L10nKey.ConnectHint] = "Conéctate para iniciar una sesión.",
+        [L10nKey.Ok] = "Aceptar",
+        [L10nKey.Exit] = "Salir",
     };
 }

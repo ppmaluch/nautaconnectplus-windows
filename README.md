@@ -28,8 +28,9 @@ and unit tests of the policy, not by a live run).
 
 ## Features
 
-- Connect and disconnect from the tray icon (left or right click).
-- Session timer in the tooltip and menu; remaining account time on demand.
+- A flyout above the tray icon with the session clock, the remaining account time,
+  and one button to connect or disconnect. It follows the Windows light or dark theme.
+- Session timer also in the tooltip and the right-click menu.
 - The session survives app restarts, so you can always log out later.
 - Auto-reconnect with periodic health checks (30 s to 5 min), also triggered on
   wake from sleep and on network changes.
@@ -55,6 +56,8 @@ Releases page if one is published, put it in any folder, and run it.
    (it may be under the `^` overflow arrow; drag it to the taskbar to pin it).
 2. Open **Settings…**, enter your Nauta username (`user@nauta.com.cu`) and password, and save.
 3. Click the icon and choose **Connect**.
+
+Left click opens the flyout; right click opens a menu with the same actions.
 
 Icon colors: dimmed = disconnected, solid = connected, amber = working or reconnecting.
 
@@ -125,7 +128,7 @@ live under `HKEY_CURRENT_USER\Software\NautaConnectPlus`; the password does not.
 ## Differences from the macOS app
 
 - No "show time in menu bar" option: a Windows tray icon cannot show text, so
-  the time is in the tooltip and the menu.
+  the time is in the flyout, the tooltip and the menu.
 - Network changes also trigger a session check (macOS: wake only).
 - The stored password is never loaded back into the settings window; leave the
   field empty to keep it.
