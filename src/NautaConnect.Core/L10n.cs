@@ -89,6 +89,7 @@ public enum L10nKey
     ManageAccounts,
     AccountInvalid,
     AccountInUse,
+    DisconnectAndRemove,
 }
 
 /// <summary>
@@ -169,6 +170,7 @@ public static class L10n
         [L10nKey.ManageAccounts] = "Manage accounts…",
         [L10nKey.AccountInvalid] = "Enter a username without spaces and a password.",
         [L10nKey.AccountInUse] = "{0} is in use by the current session. Disconnect first, then remove it.",
+        [L10nKey.DisconnectAndRemove] = "Disconnect now and remove",
     };
 
     private static readonly Dictionary<L10nKey, string> Spanish = new()
@@ -230,5 +232,6 @@ public static class L10n
         [L10nKey.ManageAccounts] = "Administrar cuentas…",
         [L10nKey.AccountInvalid] = "Escribe un usuario sin espacios y una contraseña.",
         [L10nKey.AccountInUse] = "{0} está en uso por la sesión actual. Desconéctate primero y luego quítala.",
+        [L10nKey.DisconnectAndRemove] = "Desconectar ahora y quitar",
     };
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using NautaConnect.Core;
 
@@ -13,6 +14,7 @@ internal sealed class SettingsForm : Form
 
     private readonly SessionStore _store;
     private readonly Func<string?> _accountInUse;
+    private readonly Func<Task<bool>> _endSession;
     private readonly Palette _palette = Theme.Current;
     private readonly FlowLayoutPanel _accounts;
     private readonly SegmentedControl _language;
@@ -23,10 +25,12 @@ internal sealed class SettingsForm : Form
 
     /// <param name="store">Where settings and the account list are kept.</param>
     /// <param name="accountInUse">The account of the live session (connected, connecting or reconnecting), or null.</param>
-    public SettingsForm(SessionStore store, Func<string?> accountInUse)
+    /// <param name="endSession">Ends the live session; false when it is still live afterwards.</param>
+    public SettingsForm(SessionStore store, Func<string?> accountInUse, Func<Task<bool>> endSession)
     {
         _store = store;
         _accountInUse = accountInUse;
+        _endSession = endSession;
 
         SuspendLayout();
         AutoScaleMode = AutoScaleMode.None;
@@ -238,29 +242,63 @@ internal sealed class SettingsForm : Form
         }
     }
 
-    private void RemoveAccount(string account)
+    private async void RemoveAccount(string account)
     {
-        // The live session needs this account's password to reconnect.
-        if (string.Equals(_accountInUse(), account, StringComparison.OrdinalIgnoreCase))
+        if (IsInUse(account))
         {
-            Dialogs.ShowError(string.Format(L10n.T(L10nKey.AccountInUse), account));
-            return;
-        }
+            // The live session needs this account's password to reconnect, so the
+            // account can only go once that session has ended.
+            bool disconnect = Dialogs.ChooseSecond(
+                string.Format(L10n.T(L10nKey.AccountInUse), account),
+                L10n.T(L10nKey.Cancel),
+                L10n.T(L10nKey.DisconnectAndRemove));
+            if (!disconnect)
+            {
+                return;
+            }
 
-        bool confirmed = Dialogs.ChooseSecond(
-            string.Format(L10n.T(L10nKey.RemoveAccountConfirm), account),
-            L10n.T(L10nKey.Cancel),
-            L10n.T(L10nKey.Remove));
-        if (!confirmed)
+            bool ended;
+            try
+            {
+                ended = await _endSession();
+            }
+            catch (Exception ex)
+            {
+                Dialogs.ShowError(ex.Message);
+                return;
+            }
+            if (!ended || IsInUse(account))
+            {
+                // Still connected (for example the portal did not confirm the logout): keep the account.
+                return;
+            }
+        }
+        else
         {
-            return;
+            bool confirmed = Dialogs.ChooseSecond(
+                string.Format(L10n.T(L10nKey.RemoveAccountConfirm), account),
+                L10n.T(L10nKey.Cancel),
+                L10n.T(L10nKey.Remove));
+            if (!confirmed)
+            {
+                return;
+            }
         }
 
         // The password goes first: if the list cannot be updated, the account
         // stays visible without a password instead of leaving a hidden password.
         WindowsCredentialStore.DeletePassword(account);
+        if (IsDisposed)
+        {
+            // The window was closed while the session was ending.
+            _store.RemoveAccount(account);
+            return;
+        }
         Apply(() => _store.RemoveAccount(account));
     }
+
+    private bool IsInUse(string account) =>
+        string.Equals(_accountInUse(), account, StringComparison.OrdinalIgnoreCase);
 
     private static bool StorePassword(string account, string password)
     {

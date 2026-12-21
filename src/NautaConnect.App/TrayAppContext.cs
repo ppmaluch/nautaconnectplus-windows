@@ -446,6 +446,30 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private async void Disconnect()
     {
+        await DisconnectAsync();
+    }
+
+    /// <summary>
+    /// Ends the live session for the settings window: logs out when connected,
+    /// stops reconnecting when the connection was lost. False when a session is
+    /// still live afterwards (the logout failed and the session was kept, or a
+    /// login or logout is in progress).
+    /// </summary>
+    private async Task<bool> EndSessionAsync()
+    {
+        if (_state == State.Reconnecting)
+        {
+            CancelReconnect();
+        }
+        else if (_state == State.Connected)
+        {
+            await DisconnectAsync();
+        }
+        return _state == State.Disconnected;
+    }
+
+    private async Task DisconnectAsync()
+    {
         if (_state != State.Connected)
         {
             return;
@@ -537,7 +561,10 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         if (_settingsForm == null || _settingsForm.IsDisposed)
         {
-            _settingsForm = new SettingsForm(_store, () => _state == State.Disconnected ? null : SessionAccount());
+            _settingsForm = new SettingsForm(
+                _store,
+                () => _state == State.Disconnected ? null : SessionAccount(),
+                EndSessionAsync);
             _settingsForm.Saved += (_, _) => HandleSettingsSaved();
             _settingsForm.AccountsChanged += (_, _) => UpdateTray();
             _settingsForm.Show();
