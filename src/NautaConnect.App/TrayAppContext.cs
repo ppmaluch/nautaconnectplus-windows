@@ -288,6 +288,10 @@ internal sealed class TrayAppContext : ApplicationContext
             // The last error was about the account that was selected before.
             _lastFatalReconnectError = null;
             UpdateTray();
+            if (_settingsForm is { IsDisposed: false })
+            {
+                _settingsForm.ShowAccounts();
+            }
         }
     }
 
@@ -421,10 +425,10 @@ internal sealed class TrayAppContext : ApplicationContext
         }
 
         _lastFatalReconnectError = null;
+        _sessionAccount = username;
         SetState(State.Connecting);
         try
         {
-            _sessionAccount = username;
             PortalSession session = await _client.LoginAsync(username, password!);
             await PersistOrLogoutAsync(session);
             _shouldMaintainConnection = true;

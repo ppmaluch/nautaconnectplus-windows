@@ -157,7 +157,7 @@ internal sealed class SettingsForm : Form
     /// Rebuilds the account rows. The checked row is the account that connects next.
     /// Stored passwords are never loaded into the window.
     /// </summary>
-    private void ShowAccounts()
+    public void ShowAccounts()
     {
         _accounts.SuspendLayout();
         foreach (Control old in _accounts.Controls.Cast<Control>().ToArray())
@@ -274,8 +274,14 @@ internal sealed class SettingsForm : Form
             applied = false;
             Dialogs.ShowError(ex.Message);
         }
-        ShowAccounts();
-        AccountsChanged?.Invoke(this, EventArgs.Empty);
+
+        // Rebuilding disposes the rows, and this may run inside a click on one
+        // of their buttons, so it waits until that click has finished.
+        BeginInvoke(new Action(() =>
+        {
+            ShowAccounts();
+            AccountsChanged?.Invoke(this, EventArgs.Empty);
+        }));
         return applied;
     }
 
