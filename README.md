@@ -13,8 +13,8 @@ time, and keeps working when a VPN or system proxy is active.
 > does not share git history with it and is not a GitHub fork in the technical sense.
 > All credit for the original design goes to the upstream authors.
 
-Written in C# (WinForms, .NET Framework 4.8). The release is a single ~110 KB
-`NautaConnectPlus.exe` with no dependencies: .NET Framework 4.8 ships with
+Written in C# (WinForms, .NET Framework 4.8). The app is a single ~150 KB
+`NautaConnectPlus.exe` with no dependencies, available with or without an installer: .NET Framework 4.8 ships with
 Windows 10 (1903+) and Windows 11.
 
 This is an unofficial tool. It is not affiliated with or endorsed by ETECSA.
@@ -45,11 +45,17 @@ and unit tests of the policy, not by a live run).
 
 ## Install
 
-There is no installer. Build the exe (see [Build](#build)) or download it from the
-Releases page if one is published, put it in any folder, and run it.
+Download one of these from the Releases page, or [build](#build) them yourself:
+
+- `NautaConnectPlus-Setup.exe`: installs for your user only, without admin rights, in
+  `%LOCALAPPDATA%\Programs\NautaConnectPlus`, and adds a Start menu shortcut. Run a newer
+  one to upgrade; your accounts and settings are kept.
+- `NautaConnectPlus.exe`: portable. Put it in any folder and run it.
+
+Quit the app before you upgrade or uninstall it.
 
 - Requires Windows 10 version 1903 or later, or Windows 11.
-- The exe is not code-signed, so Windows SmartScreen may warn the first time;
+- The files are not code-signed, so Windows SmartScreen may warn the first time;
   choose **More info**, then **Run anyway**.
 
 ## Use
@@ -79,8 +85,13 @@ rejects a second login for the same account.
 - Start with Windows: value `NautaConnectPlus` under
   `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`.
 
-To uninstall, disable **Start with Windows** in Settings, exit the app, delete the exe,
-and remove the two items above if you want no traces left.
+To uninstall, exit the app and remove it from Windows **Settings > Apps**; this also removes
+its **Start with Windows** entry. For the portable exe, disable **Start with Windows** in
+Settings, exit the app and delete the file.
+
+Both ways keep your saved accounts, passwords and settings. To leave no traces, remove the
+accounts in the app's Settings before uninstalling, then delete the
+`HKEY_CURRENT_USER\Software\NautaConnectPlus` registry key.
 
 ## VPN notes
 
@@ -102,13 +113,22 @@ dotnet test
 
 Output: `src/NautaConnect.App/bin/Release/net48/NautaConnectPlus.exe`.
 
+To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and, after
+the Release build, run:
+
+```
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\NautaConnectPlus.iss
+```
+
+Output: `dist/NautaConnectPlus-Setup.exe`.
+
 `tools/IconGen/make-icon.ps1` regenerates `assets/app.ico` from the glyph drawn in code.
 
 ## Releases
 
 GitHub Actions (`.github/workflows/build.yml`) builds and tests every pull request to
-`main` and attaches the exe to the workflow run. When a pull request is merged, the
-same workflow publishes a release with `NautaConnectPlus.exe`. Versions are
+`main` and attaches the exe and the installer to the workflow run. When a pull request is merged, the
+same workflow publishes a release with both files. Versions are
 `<major>.<minor>` from the project file plus the workflow run number. Changes that only
 touch documentation or the workflow itself do not create a release.
 
@@ -118,6 +138,7 @@ touch documentation or the workflow itself do not create a release.
 | --- | --- |
 | `src/NautaConnect.Core` | Portal protocol, HTTP wire codec, direct transport, reconnect policy, storage, strings |
 | `src/NautaConnect.App` | Tray icon, menu, settings and dialogs (compiles the core sources into the exe) |
+| `installer` | Inno Setup script for the installer |
 | `tests/NautaConnect.Core.Tests` | xunit tests with anonymized portal fixtures |
 
 ## Portal protocol

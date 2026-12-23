@@ -1,7 +1,7 @@
 name: Build and release
 
-# Pull requests to main: build, test, and attach the exe to the run as an artifact.
-# Merges to main (pushes): build, test, and publish a GitHub release with the exe.
+# Pull requests to main: build, test, and attach the exe and installer to the run as an artifact.
+# Merges to main (pushes): build, test, and publish a GitHub release with both.
 on:
   pull_request:
     branches: [main]
@@ -51,10 +51,22 @@ jobs:
       - name: Build
         run: dotnet build src/NautaConnect.App/NautaConnect.App.csproj -c Release --nologo -p:Version=${{ steps.version.outputs.version }}
 
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version 6.7.1 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc installer/NautaConnectPlus.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item src/NautaConnect.App/bin/Release/net48/NautaConnectPlus.exe dist/
+
       - uses: actions/upload-artifact@v4
         with:
           name: NautaConnectPlus-${{ steps.version.outputs.version }}
-          path: src/NautaConnect.App/bin/Release/net48/NautaConnectPlus.exe
+          path: dist/*.exe
           if-no-files-found: error
 
   release:
@@ -74,15 +86,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          checksum=$(sha256sum NautaConnectPlus.exe | cut -d' ' -f1)
+          checksums=$(sha256sum NautaConnectPlus-Setup.exe NautaConnectPlus.exe)
           {
-            echo "Single-file app for Windows 10 (1903+) and Windows 11. No installer."
+            echo "For Windows 10 (1903+) and Windows 11."
             echo
-            echo "The exe is not code-signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**."
+            echo "- **NautaConnectPlus-Setup.exe**: installer, no admin rights needed."
+            echo "- **NautaConnectPlus.exe**: portable single file, nothing to install."
             echo
-            echo "SHA-256: \`$checksum\`"
+            echo "The files are not code-signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            echo "$checksums"
+            echo '```'
           } > notes.md
-          gh release create "v$VERSION" NautaConnectPlus.exe \
+          gh release create "v$VERSION" NautaConnectPlus-Setup.exe NautaConnectPlus.exe \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NautaConnectPlus for Windows $VERSION" \
